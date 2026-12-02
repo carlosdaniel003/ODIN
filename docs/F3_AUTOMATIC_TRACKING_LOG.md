@@ -3337,3 +3337,15 @@ Sem novo teste físico da D-098, o operador optou por **experimento 1/1** para o
 A ausência de indicação visual na própria câmera após sucesso foi atendida no evento `check_advanced`: tarja verde `CHECK APROVADO • PRÓXIMO: ...` no canvas direito, 1,7 s e teardown com hide/resultado terminal; eventos bloqueados não geram tarja.
 
 **Estado:** CI direcionado D-099 passou; validação física e avaliação de falsos NG pendentes.
+
+## 02/12/2026 — H1 correto não avança: conflito híbrido 27/30 (FAIL)
+
+**Cenário informado pelo operador:** CM_500_L, CHECK_001/H1, tracking ON, display visualmente H1 correto, AGUARDANDO H1, TOTAL/OK/NG=0. DEBUG manual de 13:52:30 (Manaus), frame 393, hash 57bdf0aab757d1a62d3293a5. O resultado esperado é avanço H1→BLUE. Não é reteste conclusivo de H1 NG D-099.
+
+**Evidência produtiva:** `auto_last_frame_token=camera/357`, `last_auto_analysis.reason=check_hibrido_incerto`, 27/30; `policy_reason=classificacao_hibrida_incerta`. Gate presença/energia liberado. MASK_008: CNN OFF 0,510028 + físico OFF 0,7878; núcleo 250,1343, OFF ceiling 251,4503, ON floor 251,7147; gap 0,2644 < mínimo confiável 249,946 (referências OFF muito dispersas). MASK_009: CNN OFF 0,592062 + físico ON 0,928; núcleo 249,8262, OFF ceiling 30,1656, ON floor 252,1286. MASK_020: CNN OFF 0,639093 + físico ON 0,9852; núcleo 251,1086, OFF ceiling 5,2985, ON floor 252,1907. Ambas INCERTAS por strong_source_conflict.
+
+**Proveniência:** tracking luminoso LOCK no frame 362 com 7/7 anchors e núcleos validados; espelho visual do frame 370 reconhece os sete IDs esperados. Não combinar essas evidências de frames posteriores com o julgamento anterior do 357. O frame manual 393 apresenta gabarito da foto 30/30, aprendizado físico legado 19/30 em geometria não equivalente, homografia experimental ECC 0,9834 e erro médio 107,39→0,19 px; nenhum desses cálculos autoriza substituir a semântica produtiva. DirectShow ativo, 15,39 FPS, sem timeout de probe; não há prova causal de regressão pelo seletor de câmera.
+
+**Diagnóstico do código:** em `F3HybridCheckAnalyzer`, a exceção near-ON exige probabilidade CNN ON >=0,45, confiança e separação físicas >=0,95 e distância ao ON floor <=1% da faixa. MASK_009 e MASK_020 não atendem a todos os critérios. `_same_mask_core_emission_evidence` corretamente recusa calibrar MASK_008 com gap quase nulo. Possível referência OFF contaminada ou geometria local incorreta deve ser verificada; não há prova suficiente para descartar automaticamente amostras.
+
+**Ação desta etapa:** registro e diagnóstico apenas; nenhum threshold, modelo, regra OK/NG, geometria ou scheduler alterado. Pela recorrência, evitar novo ajuste de limiar sem evidência. Próxima validação: coletar RAW e geometria das máscaras do MESMO snapshot semântico, referências locais ON/OFF da 008/009/020 e comparar H1 correto com H1 real defeituoso (inclusive 017/020), OFF e BLUE NG 024. Confirmar 30/30 antes do avanço e nenhum falso OK. Manter operação supervisionada até validação física.
