@@ -892,7 +892,7 @@ A separação é intencional. O compartilhamento acontece em primitivas de visã
 
 Antes de iniciar a câmera ou uma produção sem câmera ativa, o ODIN pode abrir um seletor visual. O seletor procura dispositivos nos índices configurados, mostra previews e fixa o índice escolhido para impedir que o runtime troque silenciosamente para outra câmera.
 
-No Windows, a descoberta utiliza caminhos compatíveis com **Media Foundation**, **DirectShow** e backend automático. No Linux, o sistema trabalha com a pilha V4L2 e os backends disponíveis no ambiente.
+No Windows, a descoberta tenta **DirectShow** primeiro para obter a prévia sem depender da inicialização do Media Foundation quando DirectShow funciona. **Media Foundation** e backend automático permanecem como fallback; a descoberta não força propriedades de captura no Windows. O índice e a resolução real do primeiro frame continuam sendo registrados. No Linux, o sistema trabalha com a pilha V4L2 e os backends disponíveis no ambiente.
 
 No Windows, após detectar a primeira câmera utilizável, o worker de descoberta oferece uma curta oportunidade de seleção antes de iniciar a busca potencialmente bloqueante por outros índices. Ao confirmar, o serviço aguarda obrigatoriamente o `release()` do seletor; com backend de prévia comprovado usa um intervalo de assentamento menor, enquanto backends desconhecidos mantêm a espera conservadora anterior. Para resolução mestre alta, o backend da prévia só assume prioridade se tiver entregue exatamente a resolução exigida; as demais tentativas permanecem disponíveis como fallback. O Linux mantém seu fluxo anterior.
 

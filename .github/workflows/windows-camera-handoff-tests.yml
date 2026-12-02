@@ -46,6 +46,7 @@ jobs:
             tests.test_windows_camera_handoff \
             tests.test_windows_camera_resolution \
             tests.test_neutral_project_startup \
+            tests.test_camera_selection \
             tests.test_responsive_camera_selection \
             tests.test_linux_camera_compatibility \
             tests.test_project_master_resolution

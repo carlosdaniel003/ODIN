@@ -25,12 +25,13 @@ _CAMERA_STRICT_CLASS_CACHE: dict[type, type] = {}
 def camera_backends_preferidos(plataforma: str | None = None):
     plataforma = str(plataforma or sys.platform).lower()
     if plataforma.startswith("win"):
-        # O Windows moderno usa Media Foundation como caminho nativo para
-        # dispositivos de câmera. Tentamos esse backend primeiro e deixamos
-        # DirectShow apenas como fallback para webcams antigas.
+        # A prévia é aberta sob demanda: tente primeiro DirectShow, também
+        # prioritário no serviço Windows com resolução mestre alta. Evita
+        # depender da inicialização do Media Foundation para mostrar a primeira
+        # imagem quando DirectShow funciona. Os outros backends são fallbacks.
         return (
-            (cv2.CAP_MSMF, "Media Foundation"),
             (cv2.CAP_DSHOW, "DirectShow"),
+            (cv2.CAP_MSMF, "Media Foundation"),
             (cv2.CAP_ANY, "Automático"),
         )
     if plataforma.startswith("linux"):
@@ -51,23 +52,28 @@ def _configurar_capture_preview(
     # driver negocia exatamente como ocorre nas APIs nativas do sistema. Isso
     # evita que uma câmera USB que funciona no app Configurações seja rejeitada
     # só porque não aceitou MJPG 640x360 durante o probe.
-    if not plataforma.startswith("win"):
+    if plataforma.startswith("win"):
+        # Nem BUFFERSIZE é necessário para obter o primeiro frame: alguns
+        # drivers ignoram esse controle e a chamada adiciona negociação.
+        # O seletor responsivo já descarta previews antigos em software.
+        return
+
+    try:
+        capture.set(
+            cv2.CAP_PROP_FOURCC,
+            cv2.VideoWriter_fourcc(*"MJPG"),
+        )
+    except Exception:
+        pass
+    for propriedade, valor in (
+        (cv2.CAP_PROP_FRAME_WIDTH, CAMERA_SELECTOR_PROBE_WIDTH),
+        (cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_SELECTOR_PROBE_HEIGHT),
+        (cv2.CAP_PROP_FPS, CAMERA_SELECTOR_PROBE_FPS),
+    ):
         try:
-            capture.set(
-                cv2.CAP_PROP_FOURCC,
-                cv2.VideoWriter_fourcc(*"MJPG"),
-            )
+            capture.set(propriedade, valor)
         except Exception:
             pass
-        for propriedade, valor in (
-            (cv2.CAP_PROP_FRAME_WIDTH, CAMERA_SELECTOR_PROBE_WIDTH),
-            (cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_SELECTOR_PROBE_HEIGHT),
-            (cv2.CAP_PROP_FPS, CAMERA_SELECTOR_PROBE_FPS),
-        ):
-            try:
-                capture.set(propriedade, valor)
-            except Exception:
-                pass
 
     try:
         capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)

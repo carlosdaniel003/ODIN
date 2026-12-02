@@ -1,5 +1,8 @@
 import inspect
 import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 import cv2
 
@@ -7,6 +10,7 @@ from src.platform.camera_selection import (
     CAMERA_SELECTOR_RELEASE_GRACE_MS,
     CameraSelectionMixin,
     _configurar_capture_preview,
+    abrir_camera_preview,
     camera_backends_preferidos,
     criar_classe_camera_indice_estrito,
 )
@@ -43,13 +47,64 @@ class CameraSelectionTests(unittest.TestCase):
     def test_perfil_final_inclui_seletor_camera(self):
         self.assertIn(CameraSelectionMixin, DesktopProductionApp.__mro__)
 
-    def test_windows_prioriza_media_foundation_e_linux_v4l2(self):
+    def test_windows_prioriza_directshow_e_linux_v4l2(self):
         windows = camera_backends_preferidos("win32")
         linux = camera_backends_preferidos("linux")
-        self.assertEqual("Media Foundation", windows[0][1])
-        self.assertEqual(cv2.CAP_MSMF, windows[0][0])
-        self.assertEqual("DirectShow", windows[1][1])
+        self.assertEqual(
+            ((cv2.CAP_DSHOW, "DirectShow"),
+             (cv2.CAP_MSMF, "Media Foundation"),
+             (cv2.CAP_ANY, "Automático")),
+            windows,
+        )
         self.assertEqual("V4L2", linux[0][1])
+
+    def test_preview_windows_abre_primeiro_backend_sem_negociacao_extra(self):
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        capture = Mock()
+        capture.isOpened.return_value = True
+        capture.read.return_value = (True, frame)
+        with patch("src.platform.camera_selection.sys.platform", "win32"), patch(
+            "src.platform.camera_selection.cv2.VideoCapture", return_value=capture,
+        ) as abrir:
+            resultado, backend, imagem = abrir_camera_preview(0)
+        abrir.assert_called_once_with(0, cv2.CAP_DSHOW)
+        capture.set.assert_not_called()
+        capture.read.assert_called_once()
+        capture.release.assert_not_called()
+        self.assertIs(resultado, capture)
+        self.assertEqual("DirectShow", backend)
+        self.assertIs(imagem, frame)
+
+    def test_preview_windows_fallback_preserva_media_foundation_e_auto(self):
+        falhas = [Mock(), Mock()]
+        for capture in falhas:
+            capture.isOpened.return_value = False
+        valido = Mock()
+        valido.isOpened.return_value = True
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        valido.read.return_value = (True, frame)
+        for tentativas, esperado in (
+            ([falhas[0], valido], "Media Foundation"),
+            ([*falhas, valido], "Automático"),
+        ):
+            with self.subTest(backend=esperado):
+                for capture in tentativas:
+                    capture.reset_mock()
+                with patch("src.platform.camera_selection.sys.platform", "win32"), patch(
+                    "src.platform.camera_selection.cv2.VideoCapture",
+                    side_effect=tentativas,
+                ) as abrir:
+                    resultado, backend, imagem = abrir_camera_preview(1)
+                self.assertEqual(len(tentativas), abrir.call_count)
+                self.assertEqual(
+                    [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY][:len(tentativas)],
+                    [chamada.args[1] for chamada in abrir.call_args_list],
+                )
+                for capture in tentativas[:-1]:
+                    capture.release.assert_called_once()
+                self.assertIs(resultado, valido)
+                self.assertEqual(esperado, backend)
+                self.assertIs(imagem, frame)
 
     def test_preview_windows_nao_forca_resolucao_fps_ou_fourcc(self):
         capture = _CaptureFake()
@@ -59,6 +114,7 @@ class CameraSelectionTests(unittest.TestCase):
         self.assertNotIn(cv2.CAP_PROP_FRAME_HEIGHT, propriedades)
         self.assertNotIn(cv2.CAP_PROP_FPS, propriedades)
         self.assertNotIn(cv2.CAP_PROP_FOURCC, propriedades)
+        self.assertEqual([], propriedades)
 
     def test_preview_linux_mantem_probe_leve_configurado(self):
         capture = _CaptureFake()
