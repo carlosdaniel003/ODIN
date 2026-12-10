@@ -159,6 +159,23 @@ carregar o projeto; resolução divergente oculta a sobreposição.
 A captura automática de novas previews ao salvar pelo Qt não faz parte
 desta correção. Reteste visual pendente.
 
+### Paridade funcional — página principal (em andamento)
+
+A validação física identificou diferenças de comportamento. A prioridade
+volta a ser paridade com o Tk, e não a troca da entrada padrão. A primeira
+correção da página principal recupera guias de LEDs em coordenadas reais,
+rotação exclusivamente visual de cinco imagens, captura de screenshot pelo
+serviço existente, ENTER/NumPad ENTER no live, retorno em 3 segundos,
+Limpar seleção sem apagar imagem/câmera/projetos, F11/Esc, histórico
+individual dos LEDs e visões técnicas com a cadência legada de 250 ms.
+O processamento auxiliar usa o mesmo pool, sem fila de frames ou novo
+timer, e descarta resultados de um estado invalidado. Rascunhos e seleção
+visual continuam separados; limpar oculta as guias sem apagar o projeto.
+O editor completo, seleção interativa/lupa, fullscreen das imagens,
+metadados/relógio, persistência de resultados de engenharia e detalhes do
+fluxo de câmera/projetos continuam pendentes. A paridade não está concluída.
+Reteste automatizado e físico pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
