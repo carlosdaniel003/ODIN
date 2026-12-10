@@ -1,8 +1,4 @@
-"""Etapa 1: interface Qt real para validação visual e imagens offline.
-
-A tela não inicia câmera, não executa julgamento nem grava projetos.
-A integração dos controladores produtivos pertence às etapas seguintes.
-"""
+"""Interface Qt LED: imagens offline e câmera ao vivo, sem julgamento produtivo."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,11 +8,12 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QMainWindow, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QMainWindow, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from src.core.visual_renderer import criar_heatmap_intensidade, criar_imagem_canal_v
 from src.infra.image_io import carregar_imagem_opencv
+from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -118,6 +115,10 @@ class MainWindow(QMainWindow):
         self._pool.setMaxThreadCount(1)
         self._job = None
         self._toolbar_columns = 0
+        self.camera = CameraController(self._pool, self)
+        self._camera_cards = {}
+        self._closing = False
+        self._live_started = False
 
         root = QWidget()
         root.setObjectName("root")
@@ -126,9 +127,16 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 5, 8, 8)
         layout.setSpacing(7)
         layout.addWidget(self._header())
+        self.pages = QStackedWidget()
+        layout.addWidget(self.pages, 1)
+        self.dashboard = QWidget()
+        self.pages.addWidget(self.dashboard)
+        layout = QVBoxLayout(self.dashboard)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(7)
         layout.addWidget(self._toolbar())
 
-        self.status = QLabel("VALIDAÇÃO VISUAL QT · modo offline · nenhuma câmera iniciada")
+        self.status = QLabel("MODO OFFLINE · nenhuma câmera iniciada")
         self.status.setObjectName("hint")
         layout.addWidget(self.status)
 
@@ -168,6 +176,117 @@ class MainWindow(QMainWindow):
         debug_layout.addWidget(self.log, 1)
         workspace.addWidget(debug, 2, 0, 1, 2)
         self._arrange_toolbar()
+        self.pages.addWidget(self._camera_page())
+        self.camera.state_changed.connect(self._camera_state)
+        self.camera.status_changed.connect(self._camera_status)
+        self.camera.candidate_found.connect(self._camera_candidate)
+        self.camera.preview_changed.connect(self._camera_preview)
+        self.camera.snapshot_changed.connect(self._camera_snapshot)
+
+    def _camera_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        heading = QHBoxLayout()
+        title = QLabel("SELECIONAR CÂMERA")
+        title.setObjectName("imageHeading")
+        heading.addWidget(title, 1)
+        self.camera_back = QPushButton("Voltar")
+        self.camera_back.clicked.connect(self.camera.stop)
+        heading.addWidget(self.camera_back)
+        layout.addLayout(heading)
+        self.camera_status = QLabel("Procurando câmeras…")
+        self.camera_status.setWordWrap(True)
+        layout.addWidget(self.camera_status)
+        self.camera_cards_layout = QHBoxLayout()
+        layout.addLayout(self.camera_cards_layout, 1)
+        return page
+
+    def toggle_camera(self):
+        if self._job is not None:
+            return
+        if self.camera.state == "live":
+            self.camera.stop()
+            return
+        if self.camera.state != "idle":
+            return
+        for card, _ in self._camera_cards.values():
+            self.camera_cards_layout.removeWidget(card)
+            card.deleteLater()
+        self._camera_cards.clear()
+        self.camera.discover()
+
+    def _camera_candidate(self, index, backend, resolution):
+        card = QFrame()
+        card.setObjectName("toolbarCard")
+        layout = QVBoxLayout(card)
+        image = ImageCard(f"CÂMERA {index}", "Aguardando imagem", "camera")
+        layout.addWidget(image, 1)
+        layout.addWidget(QLabel(f"{backend} · {resolution[0]} × {resolution[1]}"))
+        button = QPushButton(f"Selecionar câmera {index}")
+        button.clicked.connect(lambda checked=False, i=index: self.camera.choose(i))
+        layout.addWidget(button)
+        self.camera_cards_layout.addWidget(card, 1)
+        self._camera_cards[index] = (card, image)
+
+    def _camera_preview(self, index, image):
+        entry = self._camera_cards.get(index)
+        if entry is not None:
+            entry[1].set_image(image)
+
+    def _camera_status(self, message):
+        self.status.setText(message)
+        self.camera_status.setText(message)
+
+    def _camera_state(self, state):
+        selecting = state in ("discovering", "handoff", "canceling")
+        self.pages.setCurrentIndex(1 if selecting else 0)
+        self.brand_status.setText("CÂMERA · CONECTANDO" if state == "live" else
+                                  "MODO OFFLINE" if state == "idle" else "CÂMERA · " + {
+                                      "discovering": "BUSCA", "handoff": "CONECTANDO",
+                                      "canceling": "LIBERANDO", "stopping": "PARANDO",
+                                      "stop_error": "ERRO",
+                                  }.get(state, ""))
+        self.buttons[0].setEnabled(state == "idle" and self._job is None)
+        self.buttons[-1].setEnabled(state == "idle" and self._job is None)
+        self.buttons[1].setEnabled(state in ("idle", "live") and self._job is None)
+        self.buttons[1].setText("Parar câmera" if state == "live" else "Selecionar câmera")
+        self.camera_back.setEnabled(state in ("discovering", "handoff"))
+        if state == "live":
+            self._live_started = True
+            for card in (self.main_image, self.channel, self.heatmap):
+                card.set_image(None)
+            self.details.setText("Aguardando primeiro frame real…")
+            self.log.appendPlainText(f"Câmera {self.camera.index} selecionada.")
+        if state in ("stopping", "stop_error"):
+            self.main_image.set_image(None)
+        if state == "idle":
+            if self._live_started:
+                self.details.setText("Imagem: —\nResolução: —\nLEDs analisados: —\nConfiança: —\nTempo de análise: —")
+                self._live_started = False
+            if self._closing:
+                self.close()
+
+    def _camera_snapshot(self, snapshot):
+        if snapshot.frame is not None:
+            self.main_image.set_image(qimage_from_bgr(snapshot.frame))
+        elif snapshot.estado in ("desconectada", "parada") and not self.main_image._source.isNull():
+            self.main_image.set_image(None)
+        state_text = {
+            "conectada": "CÂMERA AO VIVO",
+            "conectando": "CÂMERA · CONECTANDO",
+            "estabilizando": "CÂMERA · ESTABILIZANDO",
+            "desconectada": "CÂMERA · DESCONECTADA",
+            "parada": "CÂMERA · PARADA",
+        }.get(snapshot.estado, "CÂMERA")
+        if self.brand_status.text() != state_text:
+            self.brand_status.setText(state_text)
+        resolution = snapshot.resolucao
+        size = f"{resolution[0]} × {resolution[1]}" if resolution else "—"
+        fps = f"{snapshot.fps_real:.1f}" if snapshot.fps_real is not None else "—"
+        text = (f"Câmera: {self.camera.index}\nResolução: {size}\nFPS real: {fps}\n"
+                f"Formato: {snapshot.formato_real or '—'}\nLEDs analisados: —")
+        if text != self.details.text():
+            self.details.setText(text)
 
     def _header(self):
         bar = QFrame()
@@ -184,9 +303,9 @@ class MainWindow(QMainWindow):
         subtitle.setObjectName("odinSection")
         row.addWidget(subtitle)
         row.addWidget(HeaderTrace(), 1)
-        label = QLabel("MODO OFFLINE")
-        label.setObjectName("expertsNetwork")
-        row.addWidget(label)
+        self.brand_status = QLabel("MODO OFFLINE")
+        self.brand_status.setObjectName("expertsNetwork")
+        row.addWidget(self.brand_status)
         return bar
 
     def _toolbar(self):
@@ -197,7 +316,7 @@ class MainWindow(QMainWindow):
         self.toolbar_grid.setSpacing(5)
         actions = (
             ("Abrir imagem", "image", self.open_image),
-            ("Selecionar câmera", "camera", None),
+            ("Selecionar câmera", "camera", self.toggle_camera),
             ("Selecionar LEDs", "target", None),
             ("Carregar LEDs", "layers", None),
             ("Configurações", "debug", None),
@@ -270,9 +389,10 @@ class MainWindow(QMainWindow):
             self.load_image(path)
 
     def load_image(self, path: str):
-        if self._job is not None:
+        if self._job is not None or self.camera.state != "idle":
             return
         self.buttons[0].setEnabled(False)
+        self.buttons[1].setEnabled(False)
         self.buttons[-1].setEnabled(False)
         self.status.setText("Carregando imagem offline…")
         job = _LoadImage(path)
@@ -284,6 +404,7 @@ class MainWindow(QMainWindow):
     def _finish(self):
         self._job = None
         self.buttons[0].setEnabled(True)
+        self.buttons[1].setEnabled(True)
         self.buttons[-1].setEnabled(True)
 
     @Slot(object)
@@ -304,7 +425,7 @@ class MainWindow(QMainWindow):
         self._finish()
 
     def clear_image(self):
-        if self._job is not None:
+        if self._job is not None or self.camera.state != "idle":
             return
         for card in (self.main_image, self.channel, self.heatmap):
             card.set_image(None)
@@ -313,6 +434,11 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText("Imagem removida da visualização.")
 
     def closeEvent(self, event):  # noqa: N802
+        if self.camera.state not in ("idle", "stop_error"):
+            self._closing = True
+            self.camera.stop()
+            event.ignore()
+            return
         if self._job is not None or self._pool.activeThreadCount():
             self.status.setText("Carregamento em andamento. Feche após a conclusão.")
             event.ignore()

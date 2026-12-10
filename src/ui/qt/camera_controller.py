@@ -1,0 +1,238 @@
+"""Qt presentation adapter for the existing desktop camera service.
+
+Discovery owns preview handles until release; the service owns live capture.
+Only the UI timer consumes the latest snapshot. No frame signal backlog.
+"""
+from __future__ import annotations
+
+import base64
+import queue
+import sys
+import threading
+import time
+
+from PySide6.QtCore import QObject, QRunnable, QTimer, Signal
+from PySide6.QtGui import QImage
+
+from src.infra.config_repository import ConfigRepository
+from src.platform.camera_selection import (
+    CAMERA_SELECTOR_RELEASE_GRACE_MS, criar_classe_camera_indice_estrito,
+)
+from src.platform.desktop_settings import FRAME_INTERVAL_MS
+from src.platform.live_fixed_full_hd_camera_service import LiveFixedFullHdCameraService
+from src.platform.responsive_camera_selection import executar_busca_camera_em_background
+from src.platform.windows_camera_handoff import (
+    _instalar_preferencia_backend_na_classe, espera_assentamento_preview_windows,
+)
+
+
+def create_camera(index, backend, resolution):
+    cls = criar_classe_camera_indice_estrito(LiveFixedFullHdCameraService)
+    _instalar_preferencia_backend_na_classe(cls, backend, resolution)
+    return cls(indice_camera=index, configuracoes_camera=ConfigRepository().obter_configuracoes_camera())
+
+
+class _Task(QRunnable):
+    def __init__(self, function):
+        super().__init__()
+        self.function = function
+
+    def run(self):
+        self.function()
+
+
+class CameraController(QObject):
+    state_changed = Signal(str)
+    status_changed = Signal(str)
+    candidate_found = Signal(int, str, object)
+    preview_changed = Signal(int, QImage)
+    snapshot_changed = Signal(object)
+
+    def __init__(self, pool, parent=None, *, search=executar_busca_camera_em_background,
+                 factory=create_camera, settle=None):
+        super().__init__(parent)
+        self.pool = pool
+        self.search = search
+        self.factory = factory
+        self.settle = settle or self._settle
+        self.state = "idle"
+        self.service = None
+        self.index = None
+        self.candidates = {}
+        self._pending = None
+        self._deadline = None
+        self._last_frame_id = -1
+        self._last_status = None
+        self._last_previews = {}
+        self._events = queue.Queue()
+        self._previews = {}
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._released = threading.Event()
+        self._stop_done = threading.Event()
+        self._stop_error = None
+        self._capture_thread = None
+        self.timer = QTimer(self)
+        self.timer.setInterval(FRAME_INTERVAL_MS)
+        self.timer.timeout.connect(self._tick)
+
+    @staticmethod
+    def _settle(backend):
+        return (espera_assentamento_preview_windows(backend)
+                if sys.platform.startswith("win") else CAMERA_SELECTOR_RELEASE_GRACE_MS) / 1000
+
+    def _set_state(self, state):
+        self.state = state
+        if state in ("idle", "stop_error"):
+            self.timer.stop()
+        elif not self.timer.isActive():
+            self.timer.start()
+        self.state_changed.emit(state)
+
+    def _status(self, text):
+        if text != self._last_status:
+            self._last_status = text
+            self.status_changed.emit(text)
+
+    def discover(self):
+        if self.state != "idle":
+            return
+        self.candidates.clear()
+        self._last_previews.clear()
+        self._events = queue.Queue()
+        self._previews = {}
+        self._stop = threading.Event()
+        self._released = threading.Event()
+        self._pending = None
+        self._deadline = None
+        self._set_state("discovering")
+        self._status("Procurando câmeras disponíveis…")
+
+        def scan():
+            try:
+                self.search(self._stop, self._events, self._previews, self._lock, self._released)
+            except Exception as exc:
+                self._events.put(("error", str(exc)))
+            finally:
+                self._released.set()
+
+        self.pool.start(_Task(scan))
+
+    def choose(self, index):
+        if self.state != "discovering" or index not in self.candidates:
+            return
+        backend, resolution = self.candidates[index]
+        self._pending = (index, backend, resolution)
+        self._stop.set()
+        self._set_state("handoff")
+        self._status(f"Câmera {index} selecionada. Aguardando liberação da prévia…")
+
+    def stop(self):
+        if self.state in ("discovering", "handoff", "canceling"):
+            self._pending = None
+            self._stop.set()
+            self._set_state("canceling")
+            self._status("Liberando câmeras da prévia…")
+        elif self.state == "live":
+            service = self.service
+            self._capture_thread = getattr(service, "_capture_thread", None)
+            self._stop_done.clear()
+            self._stop_error = None
+            self._set_state("stopping")
+            self._status("Encerrando captura…")
+
+            def stop_service():
+                try:
+                    service.parar()
+                except Exception as exc:
+                    self._stop_error = str(exc)
+                finally:
+                    self._stop_done.set()
+
+            self.pool.start(_Task(stop_service))
+
+    def _tick(self):
+        if self.state == "discovering":
+            self._poll_discovery()
+        elif self.state in ("handoff", "canceling"):
+            # A confirmação de release é obrigatória em ambas as plataformas.
+            # Nunca abrir outra captura por timeout de um driver bloqueado.
+            if not self._released.is_set() or self.pool.activeThreadCount():
+                return
+            if self.state == "canceling":
+                self._set_state("idle")
+                self._status("Seleção cancelada. Câmera parada.")
+                return
+            if self._deadline is None:
+                self._deadline = time.monotonic() + self.settle(self._pending[1])
+            if time.monotonic() >= self._deadline:
+                self._start_live()
+        elif self.state == "live":
+            snap = self.service.obter_snapshot(self._last_frame_id)
+            if snap.frame is not None:
+                self._last_frame_id = snap.frame_id
+            self.snapshot_changed.emit(snap)
+            self._status(f"Câmera {self.index} · {snap.mensagem}")
+        elif self.state == "stopping":
+            if not self._stop_done.is_set() or self.pool.activeThreadCount():
+                return
+            if self._stop_error is not None:
+                self._set_state("stop_error")
+                self._status(f"Falha ao liberar câmera: {self._stop_error}. Reinicie o programa.")
+                return
+            if self._capture_thread is not None and self._capture_thread.is_alive():
+                return
+            self.service = None
+            self.index = None
+            self._capture_thread = None
+            self._set_state("idle")
+            self._status("Câmera parada.")
+
+    def _poll_discovery(self):
+        while True:
+            try:
+                event = self._events.get_nowait()
+            except queue.Empty:
+                break
+            kind, *values = event
+            if kind == "testando":
+                self._status(f"Procurando câmera {values[0]}…")
+            elif kind == "encontrada":
+                index, backend, resolution = values
+                self.candidates[index] = (backend, resolution)
+                self.candidate_found.emit(index, backend, resolution)
+                self._status("Selecione a câmera pelo preview.")
+            elif kind == "concluida":
+                self._status("Selecione a câmera pelo preview." if values[0] else "Nenhuma câmera encontrada. Volte e tente novamente.")
+            elif kind == "error":
+                self._status(f"Falha na busca: {values[0]}")
+        with self._lock:
+            previews = dict(self._previews)
+        for index, data in previews.items():
+            if index not in self.candidates or self._last_previews.get(index) == data:
+                continue
+            self._last_previews[index] = data
+            image = QImage.fromData(base64.b64decode(data))
+            if not image.isNull():
+                self.preview_changed.emit(index, image)
+
+    def _start_live(self):
+        index, backend, resolution = self._pending
+        self._pending = None
+        self._deadline = None
+        self._last_frame_id = -1
+        try:
+            self.service = self.factory(index, backend, resolution)
+            self.index = index
+            # iniciar() do serviço threaded apenas inicia seu worker.
+            self.service.iniciar()
+        except Exception as exc:
+            if self.service is not None:
+                self._set_state("live")
+                self.stop()
+            else:
+                self._set_state("idle")
+            self._status(f"Falha ao iniciar câmera: {exc}")
+            return
+        self._set_state("live")
+        self._status(f"Câmera {index} · conectando…")

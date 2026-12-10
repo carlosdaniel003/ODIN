@@ -30,7 +30,7 @@ class QtLedShellTests(unittest.TestCase):
         from src.ui.qt.main_window import MainWindow
         window = MainWindow()
         try:
-            self.assertFalse(window.buttons[1].isEnabled())
+            self.assertTrue(window.buttons[1].isEnabled())
             self.assertFalse(window.buttons[6].isEnabled())
             with tempfile.TemporaryDirectory() as tmp:
                 file = Path(tmp) / "led.png"

@@ -7,7 +7,9 @@ on:
       - 'src/core/visual_renderer.py'
       - 'src/infra/image_io.py'
       - 'requirements-qt.txt'
-      - 'tests/test_qt_led_shell.py'
+      - 'tests/test_qt_led_*.py'
+      - 'src/platform/*camera*.py'
+      - 'src/infra/camera_service.py'
       - '.github/workflows/qt-led-shell.yml'
   workflow_dispatch:
 jobs:
@@ -22,4 +24,4 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install -r requirements-qt.txt opencv-python-headless
       - run: python -c "import PySide6, cv2"
-      - run: python -m unittest discover -s tests -p test_qt_led_shell.py -v
+      - run: python -m unittest discover -s tests -p 'test_qt_led_*.py' -v

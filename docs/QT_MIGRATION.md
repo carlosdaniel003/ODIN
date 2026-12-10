@@ -16,12 +16,21 @@ Não há dependência operacional do repositório AOI.
 - Validação física e visual em Windows/Linux ainda necessárias.
 
 Instalação: `python -m pip install -r requirements-qt.txt`.
-Teste: `python -m unittest discover -s tests -p test_qt_led_shell.py -v`.
+Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
+
+## Etapa 2 — câmera Qt
+
+- Seletor interno com previews reais, reaproveitando o worker de descoberta.
+- Handoff aguarda release comprovado e assentamento do driver; índice estrito.
+- Captura pelo LiveFixedFullHdCameraService e leitura latest-frame por QTimer.
+- Parada em worker, sem iniciar outra captura antes do encerramento.
+- Exibe resolução, FPS e formato reais; não calcula julgamento nem aplica
+  geometria mestre de projeto nesta etapa. Configurações de câmera são lidas,
+  não gravadas. O runtime Tk continua padrão até validação física.
+- Em live, somente a imagem principal é atualizada; os mapas ópticos
+  permanecem disponíveis no modo offline até a integração da análise.
 
 ## Próximas etapas — dependem de OK
-
-2. Separar o contrato de apresentação/scheduler do runtime Tk, portar captura e
-   seleção de câmera sem executar dois event loops ou dois serviços.
 3. Migrar navegação interna, configuração de projetos, editor de ROIs,
    referências, visualização e análise manual.
 4. Migrar Produção F2 preservando regras de presença, tracking, decisão,
