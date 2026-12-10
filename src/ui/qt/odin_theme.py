@@ -89,6 +89,10 @@ QPushButton:pressed, QToolButton:pressed {
 QPushButton:focus, QToolButton:focus, QComboBox:focus, QDoubleSpinBox:focus {
     border: 1px solid #55dcf7;
 }
+QPushButton#roiTool:checked {
+    background-color: #123b50;
+    border: 2px solid #43c7ef;
+}
 QPushButton#primaryAction {
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
         stop:0 #268bad, stop:0.09 #117799, stop:0.48 #084264,
@@ -224,6 +228,29 @@ def odin_icon(symbol: str, size: int = 15, *, accent: str = "#43c7ef"):
             line(8, 20, 16, 20)
             for x, y in ((12, 5), (5, 19), (19, 19)):
                 painter.drawEllipse(QRectF(x-3, y-3, 6, 6))
+        elif symbol == "copy":
+            painter.drawRoundedRect(QRectF(8, 8, 13, 13), 2, 2)
+            line(4, 16, 4, 4)
+            line(4, 4, 16, 4)
+        elif symbol == "expand":
+            for x, y, dx, dy in ((3, 3, 6, 6), (21, 3, -6, 6), (3, 21, 6, -6), (21, 21, -6, -6)):
+                line(x, y, x + dx, y)
+                line(x, y, x, y + dy)
+        elif symbol == "circle":
+            painter.drawEllipse(QRectF(4, 4, 16, 16))
+        elif symbol == "segment":
+            painter.drawRoundedRect(QRectF(3, 8, 18, 8), 2, 2)
+        elif symbol == "move":
+            line(3, 12, 21, 12)
+            line(12, 3, 12, 21)
+            for coords in ((3, 12, 7, 8), (3, 12, 7, 16), (21, 12, 17, 8), (21, 12, 17, 16),
+                           (12, 3, 8, 7), (12, 3, 16, 7), (12, 21, 8, 17), (12, 21, 16, 17)):
+                line(*coords)
+        elif symbol == "polygon":
+            points = [(4, 8), (14, 3), (21, 12), (15, 21), (5, 18)]
+            polygon(points)
+            for x, y in points:
+                painter.drawEllipse(QRectF(x-1.5, y-1.5, 3, 3))
         elif symbol == "target":
             painter.drawEllipse(QRectF(4, 4, 16, 16))
             painter.drawEllipse(QRectF(9, 9, 6, 6))

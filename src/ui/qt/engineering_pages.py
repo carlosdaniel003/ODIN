@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import time
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QImageReader, QPen, QPixmap, QPolygonF
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QImageReader, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
+    QButtonGroup, QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QInputDialog,
 )
 
-from src.core.roi_geometry import pontos_segmento, roi_dentro_imagem
+from src.core.roi_geometry import bbox_roi, ponto_dentro_roi, pontos_segmento, roi_dentro_imagem
+from src.ui.qt.odin_theme import odin_icon
 from src.models.led_selection import LedSelection
 from src.ui.qt.engineering import validate_geometry
 from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
@@ -215,6 +217,12 @@ class ProjectPage(QWidget):
 
 class RoiCanvas(QGraphicsView):
     image_clicked = Signal(int, int)
+    image_hovered = Signal(int, int)
+    image_left = Signal()
+    drag_started = Signal(int, int)
+    drag_moved = Signal(int, int)
+    drag_finished = Signal()
+
 
     def __init__(self):
         super().__init__()
@@ -225,6 +233,10 @@ class RoiCanvas(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self._zoom = 1.0
         self._pan_start = None
+        self.drag_enabled = False
+        self._dragging = False
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
         self._image = None
         self._overlays = []
 
@@ -274,12 +286,29 @@ class RoiCanvas(QGraphicsView):
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
             event.accept()
             return
+        if self._image is not None:
+            point = self.mapToScene(event.position().toPoint())
+            if self._dragging:
+                self.drag_moved.emit(round(point.x()), round(point.y()))
+            if self.scene().sceneRect().contains(point):
+                self.image_hovered.emit(int(point.x()), int(point.y()))
+            else:
+                self.image_left.emit()
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):  # noqa: N802
+        self.image_left.emit()
+        super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.MiddleButton and self._pan_start is not None:
             self._pan_start = None
             self.unsetCursor()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            self.drag_finished.emit()
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -297,7 +326,13 @@ class RoiCanvas(QGraphicsView):
         if self._image is not None and event.button() == Qt.MouseButton.LeftButton:
             point = self.mapToScene(event.position().toPoint())
             if self.scene().sceneRect().contains(point):
-                self.image_clicked.emit(int(point.x()), int(point.y()))
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                if self.drag_enabled:
+                    self._dragging = True
+                    self.drag_started.emit(int(point.x()), int(point.y()))
+                else:
+                    self.image_clicked.emit(int(point.x()), int(point.y()))
+                event.accept()
                 return
         super().mousePressEvent(event)
 
@@ -335,6 +370,40 @@ class RoiCanvas(QGraphicsView):
             self._overlays.append(self.scene().addLine(*a, *b, pen))
 
 
+class RoiModeBar(QWidget):
+    """Icon-based exclusive mode picker, preserving the editor's index contract."""
+    currentIndexChanged = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        for index, symbol, title in ((0, "circle", "Círculo"), (2, "move", "Mover"),
+                                     (1, "segment", "Segmento"), (3, "polygon", "Ponto a ponto")):
+            button = QPushButton(odin_icon(symbol, 22), "")
+            button.setCheckable(True)
+            button.setObjectName("roiTool")
+            button.setToolTip(title)
+            button.setAccessibleName(title)
+            button.setMinimumHeight(40)
+            self.group.addButton(button, index)
+            layout.addWidget(button)
+        self.group.button(0).setChecked(True)
+        self.group.idToggled.connect(self._changed)
+
+    def _changed(self, index, checked):
+        if checked:
+            self.currentIndexChanged.emit(index)
+
+    def currentIndex(self):
+        return self.group.checkedId()
+
+    def setCurrentIndex(self, index):
+        self.group.button(index).setChecked(True)
+
+
 class RoiPage(QWidget):
     applied = Signal(object, object)
     back = Signal()
@@ -344,19 +413,30 @@ class RoiPage(QWidget):
         self.rois = []
         self.resolution = None
         self.points = []
+        self._drag = None
+        self._last_loupe = None
         layout = QVBoxLayout(self)
         page_heading(layout, "SELECIONAR LEDs · RASCUNHO DE SESSÃO", self.back.emit)
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
         self.canvas.image_clicked.connect(self._click)
+        self.canvas.image_hovered.connect(self._update_loupe)
+        self.canvas.image_left.connect(self._clear_loupe)
+        self.canvas.drag_started.connect(self._drag_start)
+        self.canvas.drag_moved.connect(self._drag_move)
+        self.canvas.drag_finished.connect(self._drag_end)
         row.addWidget(self.canvas, 3)
         panel = QFrame()
         panel.setObjectName("toolbarCard")
         controls = QVBoxLayout(panel)
-        self.mode = QComboBox()
-        self.mode.addItems(["Adicionar círculo", "Adicionar segmento", "Mover ROI selecionada", "Segmento livre (vértices)"])
-        self.mode.currentIndexChanged.connect(self._cancel_points)
+        self.mode = RoiModeBar()
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         controls.addWidget(self.mode)
+        self.loupe = QLabel("Mira de precisão")
+        self.loupe.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.loupe.setFixedSize(190, 190)
+        self.loupe.setObjectName("image")
+        controls.addWidget(self.loupe, alignment=Qt.AlignmentFlag.AlignHCenter)
         form = QFormLayout()
         self.radius = self._spin(2, 500, 15)
         self.width = self._spin(8, 2000, 48)
@@ -367,6 +447,9 @@ class RoiPage(QWidget):
         form.addRow("Altura (px)", self.height)
         form.addRow("Ângulo (°)", self.angle)
         controls.addLayout(form)
+        resize = QPushButton("Redimensionar ROI selecionada")
+        resize.clicked.connect(self._resize_selected)
+        controls.addWidget(resize)
         polygon = QPushButton("Fechar segmento livre")
         polygon.clicked.connect(self._finish_points)
         controls.addWidget(polygon)
@@ -392,6 +475,132 @@ class RoiPage(QWidget):
         scroll.setMinimumWidth(240)
         row.addWidget(scroll, 1)
         layout.addLayout(row, 1)
+        self._delete_shortcuts = []
+        for key in ("Backspace", "Delete"):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self._delete_or_undo)
+            self._delete_shortcuts.append(shortcut)
+
+    def _mode_changed(self, index):
+        self._cancel_points()
+        self._drag = None
+        self.canvas.drag_enabled = index == 2
+        self._clear_loupe()
+
+    def _delete_or_undo(self):
+        if self.points:
+            self.points.pop()
+            self.canvas.show_rois(self.rois, self.list.currentRow(), self.points)
+        else:
+            self._remove()
+
+    def _clear_loupe(self):
+        self._last_loupe = None
+        self.loupe.clear()
+        self.loupe.setText("Mira de precisão")
+
+    def _update_loupe(self, x, y):
+        now = time.monotonic()
+        previous = self._last_loupe
+        if previous and (now - previous[0] < .035 or
+                         (abs(x-previous[1]) < 3 and abs(y-previous[2]) < 3)):
+            return
+        if self.canvas._image is None:
+            return
+        source = self.canvas._image.pixmap()
+        margin = max(28, self.radius.value() * 4)
+        # Render directly into the small preview. No full-frame copies or
+        # large intermediate buffers, even for very large ROIs.
+        shown = QPixmap(190, 190)
+        shown.fill(QColor("#02070c"))
+        painter = QPainter(shown)
+        scale = 95 / margin
+        left, top = x-margin, y-margin
+        x1, y1 = max(0, left), max(0, top)
+        x2, y2 = min(source.width(), x+margin), min(source.height(), y+margin)
+        if x2 > x1 and y2 > y1:
+            painter.drawPixmap(
+                QRectF((x1-left)*scale, (y1-top)*scale, (x2-x1)*scale, (y2-y1)*scale),
+                source, QRectF(x1, y1, x2-x1, y2-y1))
+        def project(px, py):
+            return QPointF((px-left)*scale, (py-top)*scale)
+        painter.setPen(QPen(QColor("#22C55E"), 1))
+        for roi in self.rois:
+            bx1, by1, bx2, by2 = bbox_roi(roi)
+            if bx2 < x1 or by2 < y1 or bx1 >= x2 or by1 >= y2:
+                continue
+            if roi.eh_segmento:
+                painter.drawPolygon(QPolygonF([project(px, py) for px, py in pontos_segmento(roi)]))
+            else:
+                painter.drawEllipse(project(roi.centro_x, roi.centro_y), roi.raio*scale, roi.raio*scale)
+        painter.setPen(QPen(QColor("#43c7ef"), 1))
+        painter.drawLine(0, 95, 189, 95)
+        painter.drawLine(95, 0, 95, 189)
+        painter.setPen(QPen(QColor("#FACC15"), 2))
+        if self.mode.currentIndex() == 0:
+            radius = self.radius.value() * 95 / margin
+            painter.drawEllipse(QPointF(95, 95), radius, radius)
+        elif self.mode.currentIndex() == 1:
+            width, height = self.width.value()*95/margin, self.height.value()*95/margin
+            painter.translate(95, 95)
+            painter.rotate(self.angle.value())
+            painter.drawRect(QRectF(-width/2, -height/2, width, height))
+            painter.resetTransform()
+        painter.end()
+        self.loupe.setPixmap(shown)
+        self._last_loupe = (now, x, y)
+
+    def _drag_start(self, x, y):
+        for index in range(len(self.rois)-1, -1, -1):
+            roi = self.rois[index]
+            if ponto_dentro_roi(roi, x, y):
+                self.list.setCurrentRow(index)
+                self._drag = (index, x, y, roi)
+                return
+        self._drag = None
+        self.status.setText("Clique e arraste uma máscara existente.")
+
+    def _drag_move(self, x, y):
+        if self._drag is None:
+            return
+        index, start_x, start_y, original = self._drag
+        candidate = replace(original, centro_x=original.centro_x+x-start_x,
+                            centro_y=original.centro_y+y-start_y,
+                            centro_x_normalizado=None, centro_y_normalizado=None)
+        if roi_dentro_imagem(candidate, *self.resolution):
+            self.rois[index] = candidate
+            self.canvas.show_rois(self.rois, index, self.points)
+
+    def _drag_end(self):
+        if self._drag is not None:
+            index = self._drag[0]
+            self._drag = None
+            self._refresh(index)
+
+    def _resize_selected(self):
+        index = self.list.currentRow()
+        if index < 0:
+            self.status.setText("Selecione uma máscara para redimensionar.")
+            return
+        roi = self.rois[index]
+        if roi.eh_segmento_livre:
+            sx, sy = self.width.value()/roi.largura, self.height.value()/roi.altura
+            points = [(x*sx, y*sy) for x, y in roi.pontos_segmento_livre]
+            candidate = replace(roi, pontos_segmento_livre=points, angulo=self.angle.value(),
+                                raio_normalizado=None)
+        elif roi.eh_segmento:
+            candidate = replace(roi, largura=self.width.value(), altura=self.height.value(),
+                                angulo=self.angle.value(), raio_normalizado=None)
+        else:
+            candidate = replace(roi, raio=self.radius.value(), raio_normalizado=None)
+        if not roi_dentro_imagem(candidate, *self.resolution):
+            self.status.setText("Novo tamanho fora dos limites da imagem.")
+            return
+        self.rois[index] = candidate
+        self._refresh(index)
+        self.status.setText("Máscara redimensionada no rascunho.")
 
     @staticmethod
     def _spin(low, high, initial):
@@ -403,6 +612,8 @@ class RoiPage(QWidget):
     def start(self, image, resolution, rois):
         self.resolution = resolution
         self.points.clear()
+        self._drag = None
+        self._clear_loupe()
         self.rois = [LedSelection.from_dict(roi.to_dict()) for roi in rois]
         self.canvas.set_image(image)
         self.status.setText("Clique para editar. Roda: zoom; botão central: arrastar. Alterações apenas em memória.")
@@ -415,10 +626,17 @@ class RoiPage(QWidget):
             self.list.addItem(f"{roi.id} · {roi.tipo_roi} · ({roi.centro_x}, {roi.centro_y})")
         self.list.setCurrentRow(selected)
         self.list.blockSignals(False)
-        self.canvas.show_rois(self.rois, selected, self.points)
+        self._select(selected)
 
     def _select(self, row):
         self.canvas.show_rois(self.rois, row, self.points)
+        if 0 <= row < len(self.rois):
+            roi = self.rois[row]
+            self.radius.setValue(roi.raio)
+            if roi.eh_segmento:
+                self.width.setValue(roi.largura)
+                self.height.setValue(roi.altura)
+                self.angle.setValue(round(roi.angulo))
 
     def _next_id(self):
         ids = {roi.id for roi in self.rois}

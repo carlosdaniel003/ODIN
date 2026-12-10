@@ -28,6 +28,19 @@ from src.platform.windows_camera_handoff import (
 )
 
 
+def preferred_camera_index(candidates, platform):
+    """Auto-select only a unique preferred candidate; OpenCV exposes no bus ID."""
+    indices = sorted(candidates)
+    if platform.startswith("linux"):
+        return indices[0] if len(indices) == 1 else None
+    if platform.startswith("win"):
+        # Typical Windows notebook: integrated camera index 0, USB index 1+.
+        # A numeric index alone cannot prove physical USB/external identity.
+        external_candidates = [index for index in indices if index > 0]
+        return external_candidates[0] if len(external_candidates) == 1 else None
+    return None
+
+
 def create_camera(index, backend, resolution):
     cls = criar_classe_camera_indice_estrito(LiveFixedFullHdCameraService)
     _instalar_preferencia_backend_na_classe(cls, backend, resolution)
@@ -62,6 +75,7 @@ class CameraController(QObject):
         self.index = None
         self.master_resolution = None
         self.candidates = {}
+        self._automatic = False
         self._pending = None
         self._deadline = None
         self._last_frame_id = -1
@@ -102,13 +116,14 @@ class CameraController(QObject):
             raise RuntimeError("Pare a câmera antes de trocar a resolução mestre.")
         self.master_resolution = tuple(resolution) if resolution is not None else None
 
-    def discover(self):
+    def discover(self, *, automatic=False):
         if self.state != "idle":
             return
         if (sys.platform.startswith("linux") and self.master_resolution is not None
                 and self.master_resolution != LINUX_CAMERA_START_RESOLUTION):
             self._status("O perfil industrial Linux exige projeto de 640 × 480. Selecione outro projeto.")
             return
+        self._automatic = automatic
         self.candidates.clear()
         self._last_previews.clear()
         self._events = queue.Queue()
@@ -215,6 +230,12 @@ class CameraController(QObject):
                 self.candidate_found.emit(index, backend, resolution)
                 self._status("Selecione a câmera pelo preview.")
             elif kind == "concluida":
+                if self._automatic:
+                    self._automatic = False
+                    index = preferred_camera_index(self.candidates, sys.platform)
+                    if index is not None:
+                        self.choose(index)
+                        return
                 self._status("Selecione a câmera pelo preview." if values[0] else "Nenhuma câmera encontrada. Volte e tente novamente.")
             elif kind == "error":
                 self._status(f"Falha na busca: {values[0]}")

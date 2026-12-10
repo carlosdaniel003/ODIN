@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -20,7 +20,7 @@ from src.platform.camera_screenshot import (
 from src.platform.segment_display_runtime import TEMPO_RETORNO_CAMERA_MS
 from src.app import INTERVALO_RENDERIZACOES_CAMERA_MS
 from src.ui.main_window_parts.image.rotacao_visual_principal import proxima_rotacao_visual
-from src.ui.qt.dashboard_widgets import LedHistory, paint_guides
+from src.ui.qt.dashboard_widgets import ClickableImage, ImageViewer, LedHistory, paint_guides
 from src.infra.image_io import carregar_imagem_opencv
 from src.infra.production_log_repository import ProductionLogRepository
 from src.ui.qt.camera_controller import CameraController
@@ -64,11 +64,23 @@ class ImageCard(QFrame):
         header.addWidget(heading, 1)
         layout.addLayout(header)
         self.header_layout = header
+        self._title = title
+        self.copy_button = QPushButton(odin_icon("copy"), "")
+        self.copy_button.setToolTip("Copiar imagem")
+        self.copy_button.clicked.connect(self.copy_image)
+        self.copy_button.setEnabled(False)
+        header.addWidget(self.copy_button)
+        self.expand_button = QPushButton(odin_icon("expand"), "")
+        self.expand_button.setToolTip("Abrir imagem em tela cheia")
+        self.expand_button.clicked.connect(self.open_viewer)
+        self.expand_button.setEnabled(False)
+        header.addWidget(self.expand_button)
         self.rotation = 0
         self.guides = ()
         self._placeholder = placeholder
         self._source = QPixmap()
-        self.image = QLabel(placeholder)
+        self.image = ClickableImage(placeholder)
+        self.image.clicked.connect(self.open_viewer)
         self.image.setObjectName("image")
         self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image.setWordWrap(True)
@@ -79,7 +91,36 @@ class ImageCard(QFrame):
     def set_image(self, image: QImage | None, *, guides=()) -> None:
         self._source = QPixmap.fromImage(image) if image is not None else QPixmap()
         self.guides = tuple(guides)
+        available = not self._source.isNull()
+        self.copy_button.setEnabled(available)
+        self.expand_button.setEnabled(available)
+        self.image.setCursor(Qt.CursorShape.PointingHandCursor if available else Qt.CursorShape.ArrowCursor)
         self._refresh()
+
+    def full_pixmap(self):
+        if self._source.isNull():
+            return QPixmap()
+        shown = self._source.copy()
+        if self.rotation:
+            shown = shown.transformed(QTransform().rotate(self.rotation))
+        if self.guides:
+            paint_guides(shown, self.guides, self._source.width(),
+                         self._source.height(), self.rotation)
+        return shown
+
+    def copy_image(self):
+        pixmap = self.full_pixmap()
+        if not pixmap.isNull():
+            QApplication.clipboard().setPixmap(pixmap)
+
+    def open_viewer(self):
+        pixmap = self.full_pixmap()
+        if pixmap.isNull():
+            return
+        viewer = ImageViewer(self._title, pixmap, self.window())
+        viewer.showFullScreen()
+        viewer.exec()
+        viewer.deleteLater()
 
     def set_rotation(self, rotation):
         self.rotation = rotation
@@ -296,7 +337,12 @@ class MainWindow(QMainWindow):
         debug_layout.setContentsMargins(8, 6, 8, 6)
         heading = QLabel("LOG E DIAGNÓSTICO")
         heading.setObjectName("imageHeading")
-        debug_layout.addWidget(heading)
+        log_header = QHBoxLayout()
+        log_header.addWidget(heading, 1)
+        copy_log = QPushButton(odin_icon("copy"), "Copiar log")
+        copy_log.clicked.connect(self.copy_log)
+        log_header.addWidget(copy_log)
+        debug_layout.addLayout(log_header)
         debug_layout.addWidget(self.log, 1)
         workspace.addWidget(debug, 2, 0, 1, 2)
         history_panel = QFrame()
@@ -335,13 +381,19 @@ class MainWindow(QMainWindow):
         self.f2_page.inspect.connect(self.request_f2_inspection)
         self.pages.addWidget(self.f2_page)
         self._dashboard_shortcuts = []
-        for key, callback in (("Return", self._enter_dashboard), ("Enter", self._enter_dashboard),
-                              ("Escape", self._escape_dashboard), ("F11", self._toggle_fullscreen)):
+        for key, callback in (("Return", self._enter_dashboard), ("Enter", self._enter_dashboard)):
             shortcut = QShortcut(QKeySequence(key), self.dashboard)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.setAutoRepeat(False)
             shortcut.activated.connect(callback)
             self._dashboard_shortcuts.append(shortcut)
+        self._window_shortcuts = []
+        for key, callback in (("F11", self._toggle_fullscreen), ("Esc", self._escape_dashboard)):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(callback)
+            self._window_shortcuts.append(shortcut)
         self._f2_open_shortcut = QShortcut(QKeySequence("F2"), self.dashboard)
         self._f2_open_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._f2_open_shortcut.setAutoRepeat(False)
@@ -354,7 +406,7 @@ class MainWindow(QMainWindow):
             shortcut.activated.connect(self.request_f2_inspection)
             self._f2_inspect_shortcuts.append(shortcut)
         self._f2_back_shortcuts = []
-        for key in ("F1", "Esc"):
+        for key in ("F1",):
             shortcut = QShortcut(QKeySequence(key), self.f2_page)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.setAutoRepeat(False)
@@ -424,6 +476,15 @@ class MainWindow(QMainWindow):
     def _escape_dashboard(self):
         if self.isFullScreen():
             self.showMaximized()
+        elif self.pages.currentWidget() is self.f2_page:
+            self.close_f2()
+
+    def copy_log(self):
+        QApplication.clipboard().setText(self.log.toPlainText())
+
+    def start_preferred_camera(self):
+        if self.camera.state == "idle" and self._job is None:
+            self.toggle_camera(automatic=True)
 
     def _enter_dashboard(self):
         if self.camera.state == "live" and not self._frozen:
@@ -817,7 +878,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(self.camera_cards_layout, 1)
         return page
 
-    def toggle_camera(self):
+    def toggle_camera(self, checked=False, *, automatic=False):
         if self._job is not None:
             return
         if self.camera.state == "live":
@@ -830,7 +891,7 @@ class MainWindow(QMainWindow):
             card.deleteLater()
         self._camera_cards.clear()
         self.camera.set_master_resolution(self.engineering.draft.resolution)
-        self.camera.discover()
+        self.camera.discover(automatic=automatic)
 
     def _camera_candidate(self, index, backend, resolution):
         card = QFrame()
@@ -1139,5 +1200,6 @@ def run(argv=None) -> int:
     app.setApplicationName(BRAND_NAME)
     app.setWindowIcon(odin_icon("mark", 32))
     window = MainWindow()
-    window.showMaximized()
+    window.showFullScreen()
+    QTimer.singleShot(0, window.start_preferred_camera)
     return app.exec()

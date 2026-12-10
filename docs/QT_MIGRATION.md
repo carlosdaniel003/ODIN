@@ -176,6 +176,20 @@ metadados/relógio, persistência de resultados de engenharia e detalhes do
 fluxo de câmera/projetos continuam pendentes. A paridade não está concluída.
 Reteste automatizado e físico pendentes.
 
+### Ajustes físicos de interação Qt
+
+- Inicialização em tela cheia; F11/Esc passam a ter contexto da janela.
+- Cards de imagem com cópia individual em resolução original e visualizador
+  fullscreen com zoom/pan; copiar log sem seleção manual.
+- Editor de ROI com ferramentas por ícone, exclusão por Delete/Backspace,
+  arraste de máscaras existentes, alteração explícita de dimensões, lupa
+  de precisão com mira central. Geometria original e rascunho preservados.
+- Startup: Linux seleciona automaticamente uma única câmera detectada.
+  Windows prefere um único índice não zero (heurística: webcam integrada
+  usualmente índice zero); índices não identificam USB com certeza.
+  Havendo ambiguidade, mantém seletor. Handoff e serviço permanecem únicos.
+- Reteste físico e automatizado pendentes. Não altera julgamento F2/F3.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

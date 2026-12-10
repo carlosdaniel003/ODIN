@@ -1,9 +1,13 @@
 """Presentation-only widgets for the engineering dashboard."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QPolygonF, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel,
+    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
+from src.ui.qt.engineering_pages import RoiCanvas
 
 from src.core.roi_geometry import pontos_segmento
 from src.ui.main_window_parts.image.rotacao_visual_principal import (
@@ -46,6 +50,47 @@ def paint_guides(pixmap, rois, width, height, rotation):
     finally:
         painter.end()
     return pixmap
+
+
+class ClickableImage(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class ImageViewer(QDialog):
+    """Read-only full-resolution snapshot with the shared image zoom/pan canvas."""
+    def __init__(self, title, pixmap, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        layout = QVBoxLayout(self)
+        header = QHBoxLayout()
+        header.addWidget(QLabel(title + " · Roda: zoom | botão central: arrastar"), 1)
+        copy = QPushButton("Copiar imagem")
+        copy.clicked.connect(lambda: QApplication.clipboard().setPixmap(pixmap))
+        header.addWidget(copy)
+        fit = QPushButton("Ajustar")
+        header.addWidget(fit)
+        close = QPushButton("Voltar (ESC)")
+        close.clicked.connect(self.reject)
+        header.addWidget(close)
+        layout.addLayout(header)
+        self.canvas = RoiCanvas()
+        self.canvas.set_image(pixmap.toImage())
+        fit.clicked.connect(self.canvas.reset_zoom)
+        layout.addWidget(self.canvas, 1)
+        self._shortcuts = []
+        for key in ("F11",):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.activated.connect(self.reject)
+            self._shortcuts.append(shortcut)
 
 
 class LedHistory(QTableWidget):
