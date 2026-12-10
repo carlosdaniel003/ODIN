@@ -78,10 +78,28 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
   permanecem no runtime Tk. Sem autoridade produtiva, sem nova thread ou timer.
 - Testes automatizados de roundtrip e handoff não substituem validação física.
 
+## Etapa 4A — apresentação F2 e contrato com runtime
+
+- Página interna Qt, aberta pelo botão Produção F2 ou F2; F1/Esc retorna.
+- Preview bruto latest-frame da mesma câmera e histórico real pelo repositório
+  de produção aberto explicitamente em leitura. A leitura não rotaciona nem
+  exclui arquivos. Usa o pool já existente; não adiciona scheduler ou câmera.
+- Port de apresentação recebe contadores, status físico, resultado e frame
+  oficial do runtime, sem calcular decisão ou contabilizar. Reutiliza os
+  renderizadores existentes. Teste de contrato chama o dispatch canônico
+  DesktopODINApp com host controlado, sem abrir câmera física ou gravar logs.
+- **Ação Inspecionar e automático permanecem desabilitados.** O runtime real
+  ainda está acoplado à cadeia de mixins/callbacks Tk. Nenhuma máscara fixa é
+  exibida como rastreada; não há presença ou resultado simulado.
+- Baseline 1bf6235: bloco de 150 testes F2 e suíte Qt aprovados; workflow
+  agrupado F2 falha por cinco testes F3. As suítes de handoff Windows e
+  isolamento F3 também continuam falhando.
+
 ## Próximas etapas — dependem de OK
 
-4. Migrar Produção F2 preservando regras de presença, tracking, decisão,
-   logs e atalhos. Validar com câmera física e comparar latência.
+4B. Extrair o host/scheduler do ciclo canônico F2, integrar manual e automático,
+    presença, tracking, rearme, logs, ENTER e validar com câmera física e
+    comparação de latência. Não habilitar produção antes da paridade.
 5. Auditar regressão F2/F3, escolher entrada padrão Qt somente com validação
    suficiente, desativar caminhos substituídos e remover resíduos comprovados.
 

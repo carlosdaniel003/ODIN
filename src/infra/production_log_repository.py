@@ -21,17 +21,18 @@ class ProductionLogRepository:
         "\n"
     )
 
-    def __init__(self, log_file: Path | None = None) -> None:
+    def __init__(self, log_file: Path | None = None, *, read_only: bool = False) -> None:
+        self.read_only = read_only
         self.log_file = log_file or (
             DATA_DIR / "logs" / "log_producao.txt"
         )
         self._registros_recentes: deque[dict] = deque(
             maxlen=self.MAX_REGISTROS_RECENTES
         )
-        self._quantidade_registros_arquivo_atual = (
-            self._contar_registros(self.log_file)
-        )
-        self._limpar_arquivos_antigos()
+        self._quantidade_registros_arquivo_atual = 0
+        if not self.read_only:
+            self._quantidade_registros_arquivo_atual = self._contar_registros(self.log_file)
+            self._limpar_arquivos_antigos()
         self._carregar_registros_recentes()
 
     def _listar_arquivos_log(self) -> list[Path]:
@@ -205,6 +206,8 @@ class ProductionLogRepository:
         leds_apagados=(),
         momento: datetime | None = None,
     ) -> Path:
+        if self.read_only:
+            raise PermissionError("Histórico aberto somente para leitura.")
         momento = momento or datetime.now()
         nome_configuracao = (
             str(nome_configuracao_led or "SEM PROJETO").strip()

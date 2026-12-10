@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMainWindow, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
@@ -13,11 +13,13 @@ from PySide6.QtWidgets import (
 
 from src.core.visual_renderer import criar_heatmap_intensidade, criar_imagem_canal_v
 from src.infra.image_io import carregar_imagem_opencv
+from src.infra.production_log_repository import ProductionLogRepository
 from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
 from src.ui.qt.engineering_pages import ProjectPage, RoiPage
 from src.ui.qt.settings_page import SettingsPage
 from src.ui.qt.f2_calibration_page import F2CalibrationPage
+from src.ui.qt.f2_operation_page import F2OperationPage
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -125,6 +127,20 @@ class _AnalyzeImage(QRunnable):
         self.signals.loaded.emit(payload)
 
 
+class _LoadF2History(QRunnable):
+    def __init__(self):
+        super().__init__()
+        self.signals = _ImageSignals()
+
+    def run(self):
+        try:
+            records = ProductionLogRepository(read_only=True).obter_ultimas_inspecoes(10)
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+            return
+        self.signals.loaded.emit(records)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -221,6 +237,21 @@ class MainWindow(QMainWindow):
         self.calibration_page.back.connect(self.open_settings)
         self.settings_page.calibration.connect(self.open_calibration)
         self.pages.addWidget(self.calibration_page)
+        self.f2_page = F2OperationPage(ImageCard, qimage_from_bgr)
+        self.f2_page.back.connect(self.close_f2)
+        self.f2_page.refresh_history.connect(self.load_f2_history)
+        self.pages.addWidget(self.f2_page)
+        self._f2_open_shortcut = QShortcut(QKeySequence("F2"), self.dashboard)
+        self._f2_open_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._f2_open_shortcut.setAutoRepeat(False)
+        self._f2_open_shortcut.activated.connect(self.open_f2)
+        self._f2_back_shortcuts = []
+        for key in ("F1", "Esc"):
+            shortcut = QShortcut(QKeySequence(key), self.f2_page)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self.close_f2)
+            self._f2_back_shortcuts.append(shortcut)
         self._sync_engineering_actions()
         self.camera.state_changed.connect(self._camera_state)
         self.camera.status_changed.connect(self._camera_status)
@@ -233,6 +264,7 @@ class MainWindow(QMainWindow):
         self.buttons[2].setEnabled(available and self._frame is not None)
         self.buttons[3].setEnabled(available and self.camera.state == "idle")
         self.buttons[4].setEnabled(available)
+        self.buttons[5].setEnabled(available)
         self.buttons[6].setEnabled(available and self._frame is not None and bool(self.engineering.draft.rois))
         draft = self.engineering.draft
         label = f"Projeto: {draft.name or 'não selecionado'} · {len(draft.rois)} ROIs"
@@ -248,6 +280,46 @@ class MainWindow(QMainWindow):
         if self.camera.state == "live" and not self._frozen and self._frame is not None:
             self.main_image.set_image(qimage_from_bgr(self._frame))
         self._sync_engineering_actions()
+
+    def open_f2(self):
+        if self.pages.currentWidget() is not self.dashboard or self._job is not None:
+            return
+        if self.camera.state not in ("idle", "live"):
+            return
+        if self._frozen:
+            self.resume_live()
+        draft = self.engineering.draft
+        self.f2_page.start(draft.name, draft.resolution, len(draft.rois))
+        self.pages.setCurrentWidget(self.f2_page)
+        self.f2_page.setFocus()
+        self.load_f2_history()
+
+    def close_f2(self):
+        if self.pages.currentWidget() is not self.f2_page:
+            return
+        self.f2_page.leave()
+        self._back_to_dashboard()
+
+    def load_f2_history(self):
+        if self._job is not None or self.pages.currentWidget() is not self.f2_page:
+            return
+        self.f2_page.history_loading()
+        job = _LoadF2History()
+        job.signals.loaded.connect(self._f2_history_loaded)
+        job.signals.failed.connect(self._f2_history_failed)
+        self._job = job
+        self._sync_engineering_actions()
+        self._pool.start(job)
+
+    @Slot(object)
+    def _f2_history_loaded(self, records):
+        self.f2_page.set_history(records)
+        self._finish()
+
+    @Slot(str)
+    def _f2_history_failed(self, message):
+        self.f2_page.history_error(message)
+        self._finish()
 
     def open_projects(self):
         if self._job is None and self.camera.state == "idle":
@@ -350,7 +422,7 @@ class MainWindow(QMainWindow):
         job.signals.loaded.connect(self._analysis_loaded)
         job.signals.failed.connect(self._analysis_failed)
         self._job = job
-        for index in (0, 1, 2, 3, 4, 6, 7):
+        for index in (0, 1, 2, 3, 4, 5, 6, 7):
             self.buttons[index].setEnabled(False)
         self._pool.start(job)
 
@@ -493,6 +565,8 @@ class MainWindow(QMainWindow):
         self._sync_engineering_actions()
 
     def _camera_snapshot(self, snapshot):
+        if self.pages.currentWidget() is self.f2_page:
+            self.f2_page.update_live_snapshot(snapshot)
         if self._frozen:
             return
         if snapshot.estado != "conectada":
@@ -559,7 +633,7 @@ class MainWindow(QMainWindow):
             ("Selecionar LEDs", "target", self.open_roi_editor),
             ("Carregar LEDs", "layers", self.open_projects),
             ("Configurações", "debug", self.open_settings),
-            ("Produção F2", "play", None),
+            ("Produção F2", "play", self.open_f2),
             ("Analisar", "inspection", self.analyze),
             ("Limpar", "refresh", self.clear_image),
         )
@@ -644,7 +718,7 @@ class MainWindow(QMainWindow):
         self.buttons[0].setEnabled(False)
         self.buttons[1].setEnabled(False)
         self.buttons[-1].setEnabled(False)
-        for index in (2, 3, 4, 6):
+        for index in (2, 3, 4, 5, 6):
             self.buttons[index].setEnabled(False)
         self.status.setText("Carregando imagem offline…")
         job = _LoadImage(path)
