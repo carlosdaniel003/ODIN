@@ -4,7 +4,9 @@ on:
     branches: [display-tracking-on]
     paths:
       - 'src/ui/qt/**'
-      - 'src/core/visual_renderer.py'
+      - 'src/core/**'
+      - 'src/models/**'
+      - 'src/platform/*project*.py'
       - 'src/infra/image_io.py'
       - 'requirements-qt.txt'
       - 'tests/test_qt_led_*.py'

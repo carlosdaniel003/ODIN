@@ -81,7 +81,7 @@ Não devem compartilhar implicitamente:
 
 A apresentação Qt (PySide6) está em migração incremental na branch
 `display-tracking-on`. A interface Qt possui visualização offline e captura ao vivo pelo serviço
-canônico; ainda não possui autoridade produtiva. O runtime Tk permanece proprietário da inspeção até a migração
+canônico e análise manual em rascunho pelo OperationEngine; ainda não possui autoridade produtiva nem grava projetos. O runtime Tk permanece proprietário da inspeção até a migração
 validada; cada execução seleciona uma única interface. Veja
 [QT_MIGRATION.md](QT_MIGRATION.md).
 

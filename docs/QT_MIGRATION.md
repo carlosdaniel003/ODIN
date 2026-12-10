@@ -30,9 +30,23 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
 - Em live, somente a imagem principal é atualizada; os mapas ópticos
   permanecem disponíveis no modo offline até a integração da análise.
 
+## Etapa 3A — parametrização e análise manual em memória
+
+- Carregar projetos existentes, resolução mestre, ROIs e referências globais
+  e locais por meio do repositório/serviços existentes.
+- Seletor de projetos e editor em páginas internas; círculos, segmentos com
+  ângulo, remoção e deslocamento de ROIs. Polígonos já cadastrados são mantidos.
+- Analisar snapshot offline ou live congelado pelo OperationEngine e renderizar
+  os painéis reais. Retomar live explicitamente. Sem ciclo produtivo ou logs de produção.
+- Bloqueia incompatibilidade de resolução; não adapta nem grava dados.
+- **Somente leitura** do projeto salvo, rascunho em memória. Não é substituto
+  da parametrização produtiva até a etapa 3B.
+
 ## Próximas etapas — dependem de OK
-3. Migrar navegação interna, configuração de projetos, editor de ROIs,
-   referências, visualização e análise manual.
+
+3B. Migrar persistência de projetos/ROIs, captura e edição de referências,
+    configuração de câmera, ferramentas avançadas e preservação de metadados F2.
+    Validar roundtrip e o editor de polígonos antes de habilitar gravação.
 4. Migrar Produção F2 preservando regras de presença, tracking, decisão,
    logs e atalhos. Validar com câmera física e comparar latência.
 5. Auditar regressão F2/F3, escolher entrada padrão Qt somente com validação

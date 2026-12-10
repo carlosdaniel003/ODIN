@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 from src.core.visual_renderer import criar_heatmap_intensidade, criar_imagem_canal_v
 from src.infra.image_io import carregar_imagem_opencv
 from src.ui.qt.camera_controller import CameraController
+from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
+from src.ui.qt.engineering_pages import ProjectPage, RoiPage
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -93,7 +95,7 @@ class _LoadImage(QRunnable):
             height, width = frame.shape[:2]
             # Reutiliza renderizadores ópticos existentes. Não classifica LEDs.
             result = (
-                self.path, width, height, qimage_from_bgr(frame),
+                self.path, width, height, frame, qimage_from_bgr(frame),
                 qimage_from_bgr(criar_imagem_canal_v(frame)),
                 qimage_from_bgr(criar_heatmap_intensidade(frame)),
             )
@@ -101,6 +103,24 @@ class _LoadImage(QRunnable):
             self.signals.failed.emit(str(exc))
             return
         self.signals.loaded.emit(result)
+
+
+class _AnalyzeImage(QRunnable):
+    def __init__(self, frame, inputs):
+        super().__init__()
+        self.frame = frame
+        self.inputs = inputs
+        self.signals = _ImageSignals()
+
+    def run(self):
+        try:
+            result, images = analyze_snapshot(self.frame, self.inputs)
+            payload = (result, {key: qimage_from_bgr(value) for key, value in images.items()
+                                if value is not None})
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+            return
+        self.signals.loaded.emit(payload)
 
 
 class MainWindow(QMainWindow):
@@ -119,6 +139,11 @@ class MainWindow(QMainWindow):
         self._camera_cards = {}
         self._closing = False
         self._live_started = False
+        self._frame = None
+        self._offline_views = None
+        self._source_details = "Imagem: —\nResolução: —"
+        self._frozen = False
+        self.engineering = EngineeringSession()
 
         root = QWidget()
         root.setObjectName("root")
@@ -153,8 +178,8 @@ class MainWindow(QMainWindow):
         workspace.addWidget(self.main_image, 0, 0)
         self.channel = ImageCard("CANAL V", "Sem imagem", "layers")
         self.heatmap = ImageCard("MAPA DE INTENSIDADE", "Sem imagem", "neural")
-        self.mask = ImageCard("MÁSCARA / ROI", "Editor ainda não migrado", "target")
-        self.roi = ImageCard("ROI AMPLIADO", "Editor ainda não migrado", "inspection")
+        self.mask = ImageCard("MÁSCARA / ROI", "Aguardando análise", "target")
+        self.roi = ImageCard("ROI AMPLIADO", "Aguardando análise", "inspection")
         images = QHBoxLayout()
         images.setSpacing(6)
         for card in (self.channel, self.heatmap, self.mask, self.roi):
@@ -177,11 +202,154 @@ class MainWindow(QMainWindow):
         workspace.addWidget(debug, 2, 0, 1, 2)
         self._arrange_toolbar()
         self.pages.addWidget(self._camera_page())
+        self.project_page = ProjectPage(self.engineering)
+        self.project_page.back.connect(self._back_to_dashboard)
+        self.project_page.chosen.connect(self._project_chosen)
+        self.pages.addWidget(self.project_page)
+        self.roi_page = RoiPage()
+        self.roi_page.back.connect(self._back_to_dashboard)
+        self.roi_page.applied.connect(self._rois_applied)
+        self.pages.addWidget(self.roi_page)
+        self._sync_engineering_actions()
         self.camera.state_changed.connect(self._camera_state)
         self.camera.status_changed.connect(self._camera_status)
         self.camera.candidate_found.connect(self._camera_candidate)
         self.camera.preview_changed.connect(self._camera_preview)
         self.camera.snapshot_changed.connect(self._camera_snapshot)
+
+    def _sync_engineering_actions(self):
+        available = self._job is None and self.camera.state in ("idle", "live")
+        self.buttons[2].setEnabled(available and self._frame is not None)
+        self.buttons[3].setEnabled(available)
+        self.buttons[4].setEnabled(available)
+        self.buttons[6].setEnabled(available and self._frame is not None and bool(self.engineering.draft.rois))
+        draft = self.engineering.draft
+        label = f"Projeto: {draft.name or 'não selecionado'} · {len(draft.rois)} ROIs"
+        if self.project_label.text() != label:
+            self.project_label.setText(label)
+
+    def _back_to_dashboard(self):
+        self.pages.setCurrentWidget(self.dashboard)
+        if self.camera.state == "live" and not self._frozen and self._frame is not None:
+            self.main_image.set_image(qimage_from_bgr(self._frame))
+        self._sync_engineering_actions()
+
+    def open_projects(self):
+        if self._job is None and self.camera.state in ("idle", "live"):
+            self.project_page.refresh()
+            self.pages.setCurrentWidget(self.project_page)
+
+    def _project_chosen(self, draft):
+        self.engineering.use_project(draft)
+        self._reset_verdict()
+        self.log.appendPlainText(f"Projeto {draft.name} carregado em memória: {len(draft.rois)} ROIs.")
+        self._back_to_dashboard()
+
+    def open_roi_editor(self):
+        if self._job is not None or self._frame is None:
+            return
+        try:
+            resolution = self.engineering.draft.validate_frame(self._frame)
+            self.roi_page.start(qimage_from_bgr(self._frame), resolution, self.engineering.draft.rois)
+        except Exception as exc:
+            self.log.appendPlainText(str(exc))
+            self.status.setText(str(exc))
+            return
+        self.pages.setCurrentWidget(self.roi_page)
+
+    def _rois_applied(self, rois, resolution):
+        try:
+            self.engineering.apply_rois(rois, resolution)
+        except ValueError as exc:
+            self.roi_page.status.setText(str(exc))
+            return
+        self._reset_verdict()
+        self.log.appendPlainText(f"{len(rois)} ROIs aplicadas ao rascunho. Projeto salvo intacto.")
+        self._back_to_dashboard()
+
+    def _reset_verdict(self):
+        self.verdict.setText("SEM ANÁLISE")
+        self.verdict.setStyleSheet(verdict_style("NA"))
+        self.mask.set_image(None)
+        self.roi.set_image(None)
+        if self._frame is not None:
+            self.main_image.set_image(qimage_from_bgr(self._frame))
+        if self._offline_views is not None:
+            channel, heatmap = self._offline_views
+            self.channel.set_image(channel)
+            self.heatmap.set_image(heatmap)
+        else:
+            self.channel.set_image(None)
+            self.heatmap.set_image(None)
+        self.details.setText(self._source_details)
+        self.resume_button.setVisible(self.camera.state == "live" and self._frozen)
+
+    def analyze(self):
+        if self._job is not None or self._frame is None:
+            return
+        try:
+            inputs = self.engineering.analysis_inputs(self._frame)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            self.log.appendPlainText(str(exc))
+            return
+        self._frozen = self.camera.state == "live"
+        if self._frozen:
+            self.brand_status.setText("SNAPSHOT CONGELADO")
+        self._reset_verdict()
+        self.resume_button.setEnabled(False)
+        self.status.setText("Analisando snapshot de engenharia…")
+        job = _AnalyzeImage(self._frame.copy(), inputs)
+        job.signals.loaded.connect(self._analysis_loaded)
+        job.signals.failed.connect(self._analysis_failed)
+        self._job = job
+        for index in (0, 1, 2, 3, 4, 6, 7):
+            self.buttons[index].setEnabled(False)
+        self._pool.start(job)
+
+    @Slot(object)
+    def _analysis_loaded(self, payload):
+        result, images = payload
+        for key, card in (("overlay", self.main_image), ("canal_v", self.channel),
+                          ("heatmap", self.heatmap), ("mascara", self.mask), ("roi_debug", self.roi)):
+            if key in images:
+                card.set_image(images[key])
+        state = "OK" if result.ok else "NG"
+        self.verdict.setText(state + " · MANUAL")
+        self.verdict.setStyleSheet(verdict_style(state))
+        total = len(result.results)
+        confidence = sum(item.confianca for item in result.results) / max(total, 1)
+        self.details.setText(
+            f"Projeto: {self.engineering.draft.name or 'rascunho'}\nLEDs analisados: {total}\n"
+            f"Falhas: {len(result.failed_led_ids)}\nConfiança média: {confidence:.1%}\n"
+            f"Tempo do motor: {result.elapsed_seconds * 1000:.1f} ms"
+        )
+        self.log.appendPlainText("Análise de engenharia (sem registro de produção):")
+        for item in result.results:
+            self.log.appendPlainText(f"{item.id}: {item.status} · confiança {item.confianca:.1%}")
+        self.status.setText("Análise manual concluída. Resultado não produtivo.")
+        self._finish()
+        self.resume_button.setEnabled(True)
+
+    @Slot(str)
+    def _analysis_failed(self, message):
+        self._reset_verdict()
+        self.status.setText("Falha na análise manual.")
+        self.log.appendPlainText(message)
+        self._finish()
+        self.resume_button.setEnabled(True)
+
+    def resume_live(self):
+        if self._job is None and self.camera.state == "live":
+            self._frozen = False
+            self._frame = None
+            self._source_details = "Aguardando novo frame da câmera…"
+            self.main_image.set_image(None)
+            self._reset_verdict()
+            self.brand_status.setText("CÂMERA · RETOMANDO")
+            self.status.setText("Aguardando novo frame da câmera…")
+            self.resume_button.hide()
+            self._sync_engineering_actions()
 
     def _camera_page(self):
         page = QWidget()
@@ -234,7 +402,8 @@ class MainWindow(QMainWindow):
             entry[1].set_image(image)
 
     def _camera_status(self, message):
-        self.status.setText(message)
+        if not self._frozen and self._job is None:
+            self.status.setText(message)
         self.camera_status.setText(message)
 
     def _camera_state(self, state):
@@ -253,11 +422,19 @@ class MainWindow(QMainWindow):
         self.camera_back.setEnabled(state in ("discovering", "handoff"))
         if state == "live":
             self._live_started = True
-            for card in (self.main_image, self.channel, self.heatmap):
-                card.set_image(None)
-            self.details.setText("Aguardando primeiro frame real…")
+            self._frame = None
+            self._offline_views = None
+            self._source_details = "Aguardando primeiro frame real…"
+            self._frozen = False
+            self._reset_verdict()
+            self.main_image.set_image(None)
             self.log.appendPlainText(f"Câmera {self.camera.index} selecionada.")
         if state in ("stopping", "stop_error"):
+            self._frame = None
+            self._offline_views = None
+            self._source_details = "Imagem: —\nResolução: —"
+            self._frozen = False
+            self._reset_verdict()
             self.main_image.set_image(None)
         if state == "idle":
             if self._live_started:
@@ -265,12 +442,25 @@ class MainWindow(QMainWindow):
                 self._live_started = False
             if self._closing:
                 self.close()
+        self._sync_engineering_actions()
 
     def _camera_snapshot(self, snapshot):
-        if snapshot.frame is not None:
-            self.main_image.set_image(qimage_from_bgr(snapshot.frame))
-        elif snapshot.estado in ("desconectada", "parada") and not self.main_image._source.isNull():
-            self.main_image.set_image(None)
+        if self._frozen:
+            return
+        if snapshot.estado != "conectada":
+            had_frame = self._frame is not None
+            self._frame = None
+            if not self.main_image._source.isNull():
+                self.main_image.set_image(None)
+            if had_frame:
+                self._sync_engineering_actions()
+        elif snapshot.frame is not None:
+            first_frame = self._frame is None
+            self._frame = snapshot.frame
+            if self.pages.currentWidget() is self.dashboard:
+                self.main_image.set_image(qimage_from_bgr(snapshot.frame))
+            if first_frame:
+                self._sync_engineering_actions()
         state_text = {
             "conectada": "CÂMERA AO VIVO",
             "conectando": "CÂMERA · CONECTANDO",
@@ -285,6 +475,7 @@ class MainWindow(QMainWindow):
         fps = f"{snapshot.fps_real:.1f}" if snapshot.fps_real is not None else "—"
         text = (f"Câmera: {self.camera.index}\nResolução: {size}\nFPS real: {fps}\n"
                 f"Formato: {snapshot.formato_real or '—'}\nLEDs analisados: —")
+        self._source_details = text
         if text != self.details.text():
             self.details.setText(text)
 
@@ -317,11 +508,11 @@ class MainWindow(QMainWindow):
         actions = (
             ("Abrir imagem", "image", self.open_image),
             ("Selecionar câmera", "camera", self.toggle_camera),
-            ("Selecionar LEDs", "target", None),
-            ("Carregar LEDs", "layers", None),
-            ("Configurações", "debug", None),
+            ("Selecionar LEDs", "target", self.open_roi_editor),
+            ("Carregar LEDs", "layers", self.open_projects),
+            ("Referências", "debug", self.open_projects),
             ("Produção F2", "play", None),
-            ("Analisar", "inspection", None),
+            ("Analisar", "inspection", self.analyze),
             ("Limpar", "refresh", self.clear_image),
         )
         self.buttons = []
@@ -361,16 +552,24 @@ class MainWindow(QMainWindow):
         heading = QLabel("RESULTADO")
         heading.setObjectName("expertsHeading")
         layout.addWidget(heading)
-        verdict = QLabel("SEM ANÁLISE")
-        verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        verdict.setStyleSheet(verdict_style("NA"))
-        verdict.setWordWrap(True)
-        layout.addWidget(verdict)
+        self.project_label = QLabel("Projeto: não selecionado · 0 ROIs")
+        self.project_label.setWordWrap(True)
+        self.project_label.setObjectName("expertsNetwork")
+        layout.addWidget(self.project_label)
+        self.verdict = QLabel("SEM ANÁLISE")
+        self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.verdict.setStyleSheet(verdict_style("NA"))
+        self.verdict.setWordWrap(True)
+        layout.addWidget(self.verdict)
+        self.resume_button = QPushButton("Retomar câmera")
+        self.resume_button.clicked.connect(self.resume_live)
+        self.resume_button.hide()
+        layout.addWidget(self.resume_button)
         self.details = QLabel("Imagem: —\nResolução: —\nLEDs analisados: —\nConfiança: —\nTempo de análise: —")
         self.details.setWordWrap(True)
         self.details.setObjectName("expertsHint")
         layout.addWidget(self.details)
-        note = QLabel("Apenas visualização óptica. O julgamento industrial não está conectado nesta etapa.")
+        note = QLabel("Engenharia: resultados manuais não registram produção. Projetos somente leitura.")
         note.setWordWrap(True)
         note.setObjectName("hint")
         layout.addWidget(note)
@@ -394,6 +593,8 @@ class MainWindow(QMainWindow):
         self.buttons[0].setEnabled(False)
         self.buttons[1].setEnabled(False)
         self.buttons[-1].setEnabled(False)
+        for index in (2, 3, 4, 6):
+            self.buttons[index].setEnabled(False)
         self.status.setText("Carregando imagem offline…")
         job = _LoadImage(path)
         job.signals.loaded.connect(self._loaded)
@@ -403,17 +604,20 @@ class MainWindow(QMainWindow):
 
     def _finish(self):
         self._job = None
-        self.buttons[0].setEnabled(True)
-        self.buttons[1].setEnabled(True)
-        self.buttons[-1].setEnabled(True)
+        idle = self.camera.state == "idle"
+        self.buttons[0].setEnabled(idle)
+        self.buttons[1].setEnabled(idle or self.camera.state == "live")
+        self.buttons[-1].setEnabled(idle)
+        self._sync_engineering_actions()
 
     @Slot(object)
     def _loaded(self, result):
-        path, width, height, image, channel, heatmap = result
-        self.main_image.set_image(image)
-        self.channel.set_image(channel)
-        self.heatmap.set_image(heatmap)
-        self.details.setText(f"Imagem: {Path(path).name}\nResolução: {width} × {height}\nLEDs analisados: —\nConfiança: —\nTempo de análise: —")
+        path, width, height, frame, image, channel, heatmap = result
+        self._frame = frame
+        self._offline_views = (channel, heatmap)
+        self._source_details = f"Imagem: {Path(path).name}\nResolução: {width} × {height}\nLEDs analisados: —\nConfiança: —\nTempo de análise: —"
+        self._frozen = False
+        self._reset_verdict()
         self.status.setText("Imagem offline carregada · sem julgamento")
         self.log.appendPlainText(f"Imagem carregada: {Path(path).name} ({width} × {height})")
         self._finish()
@@ -427,13 +631,21 @@ class MainWindow(QMainWindow):
     def clear_image(self):
         if self._job is not None or self.camera.state != "idle":
             return
-        for card in (self.main_image, self.channel, self.heatmap):
-            card.set_image(None)
+        self._frame = None
+        self._offline_views = None
+        self._source_details = "Imagem: —\nResolução: —"
+        self._reset_verdict()
+        self.main_image.set_image(None)
+        self._sync_engineering_actions()
         self.details.setText("Imagem: —\nResolução: —\nLEDs analisados: —\nConfiança: —\nTempo de análise: —")
         self.status.setText("Modo offline · imagem removida")
         self.log.appendPlainText("Imagem removida da visualização.")
 
     def closeEvent(self, event):  # noqa: N802
+        if self._job is not None:
+            self.status.setText("Aguarde a conclusão da operação atual antes de fechar.")
+            event.ignore()
+            return
         if self.camera.state not in ("idle", "stop_error"):
             self._closing = True
             self.camera.stop()
