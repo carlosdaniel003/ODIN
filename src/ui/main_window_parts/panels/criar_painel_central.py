@@ -2,8 +2,7 @@ import tkinter as tk
 
 
 def criar_painel_central(self) -> None:
-    # A linha superior contém somente Imagem principal + Resultado geral.
-    # O mapa de intensidade foi movido para a faixa técnica inferior.
+    # Resultado acompanha a câmera e a faixa de visualizações.
     self.frame_central = tk.Frame(
         self.frame_dashboard,
         bg=self.COR_FUNDO_APP,
@@ -11,6 +10,7 @@ def criar_painel_central(self) -> None:
     self.frame_central.grid(
         row=0,
         column=1,
+        rowspan=2,
         sticky="nsew",
         padx=(4, 0),
         pady=(0, 4),
@@ -41,7 +41,7 @@ def criar_painel_central(self) -> None:
     self.label_resultado_grande = tk.Label(
         self.frame_resultado,
         text="SEM ANÁLISE",
-        font=("Segoe UI", 14, "bold"),
+        font=("Segoe UI", 21, "bold"),
         fg=self.COR_TEXTO_3,
         bg=self.COR_CARD,
         anchor="w",
@@ -57,7 +57,7 @@ def criar_painel_central(self) -> None:
     self.label_confianca = tk.Label(
         self.frame_resultado,
         text="Confiança: --",
-        font=("Segoe UI", 8, "bold"),
+        font=("Segoe UI", 10, "bold"),
         fg=self.COR_TEXTO_2,
         bg=self.COR_CARD,
         justify=tk.LEFT,

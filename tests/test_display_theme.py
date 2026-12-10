@@ -1,6 +1,9 @@
 import unittest
 
 from src.platform.display_theme import (
+    DISPLAY_ACCENT,
+    DISPLAY_ACCENT_DARK,
+    DISPLAY_SUCCESS_LIGHT,
     DISPLAY_BLUE,
     DISPLAY_BLUE_DARK,
     DISPLAY_BLUE_LIGHT,
@@ -11,12 +14,8 @@ from src.platform.display_theme import (
     DISPLAY_DARK_ALT,
     DISPLAY_DARK_CARD,
     DISPLAY_DARK_RAISED,
-    DISPLAY_INK,
-    DISPLAY_PURPLE_DARK,
-    DISPLAY_PURPLE_LIGHT,
     DISPLAY_WHITE,
     DISPLAY_YELLOW,
-    DISPLAY_YELLOW_DARK,
     DisplayThemeMixin,
     aplicar_tema_arvore,
     classificar_acao_botao,
@@ -59,8 +58,9 @@ class FakeWidget:
 class DisplayThemeTests(unittest.TestCase):
     def test_cores_principais_sao_exatamente_as_solicitadas(self):
         self.assertEqual("#F5C518", DISPLAY_YELLOW)
-        self.assertEqual("#2596BE", DISPLAY_BLUE)
-        self.assertEqual("#0B0F14", DISPLAY_DARK)
+        self.assertEqual("#159FB9", DISPLAY_BLUE)
+        self.assertEqual("#06121B", DISPLAY_DARK)
+        self.assertEqual("#32D5F0", DISPLAY_ACCENT)
 
     def test_fundos_sao_escuros_e_bordas_sao_discretas(self):
         self.assertEqual(
@@ -114,12 +114,12 @@ class DisplayThemeTests(unittest.TestCase):
         selecao = obter_estilo_botao_display("Selecionar LEDs")
         perigo = obter_estilo_botao_display("Remover")
 
-        self.assertEqual(DISPLAY_YELLOW_DARK, principal.background)
-        self.assertEqual(DISPLAY_INK, principal.foreground)
+        self.assertEqual(DISPLAY_ACCENT_DARK, principal.background)
+        self.assertEqual(DISPLAY_WHITE, principal.foreground)
         self.assertEqual(DISPLAY_BLUE_DARK, informacao.background)
         self.assertEqual(DISPLAY_BLUE_LIGHT, informacao.foreground)
-        self.assertEqual(DISPLAY_PURPLE_DARK, selecao.background)
-        self.assertEqual(DISPLAY_PURPLE_LIGHT, selecao.foreground)
+        self.assertEqual(DISPLAY_BLUE_DARK, selecao.background)
+        self.assertEqual(DISPLAY_BLUE_LIGHT, selecao.foreground)
         self.assertEqual(DISPLAY_DANGER_DARK, perigo.background)
         self.assertEqual(DISPLAY_DANGER_LIGHT, perigo.foreground)
 
@@ -140,9 +140,9 @@ class DisplayThemeTests(unittest.TestCase):
 
         aplicar_tema_arvore(botao)
 
-        self.assertEqual(DISPLAY_YELLOW_DARK, botao._opcoes["background"])
-        self.assertEqual(DISPLAY_INK, botao._opcoes["foreground"])
-        self.assertEqual(DISPLAY_YELLOW, botao._opcoes["activebackground"])
+        self.assertEqual(DISPLAY_ACCENT_DARK, botao._opcoes["background"])
+        self.assertEqual(DISPLAY_WHITE, botao._opcoes["foreground"])
+        self.assertEqual(DISPLAY_BLUE, botao._opcoes["activebackground"])
         self.assertEqual(1, botao._opcoes["highlightthickness"])
         self.assertIn("<Enter>", botao.bindings)
         self.assertIn("<Leave>", botao.bindings)
@@ -184,7 +184,7 @@ class DisplayThemeTests(unittest.TestCase):
         self.assertEqual(DISPLAY_BORDER, ODINView.COR_BORDA)
         self.assertEqual(DISPLAY_BLUE_LIGHT, ODINView.COR_AZUL)
         self.assertEqual(DISPLAY_YELLOW, ODINView.COR_AMARELO)
-        self.assertEqual(DISPLAY_YELLOW, ODINView.COR_VERDE_CLARO)
+        self.assertEqual(DISPLAY_SUCCESS_LIGHT, ODINView.COR_VERDE_CLARO)
         self.assertEqual(DISPLAY_WHITE, ODINView.COR_TEXTO)
         self.assertEqual(
             DISPLAY_DARK,

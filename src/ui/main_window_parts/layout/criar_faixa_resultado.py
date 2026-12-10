@@ -9,7 +9,7 @@ from src.models.analysis_result import LedAnalysisResult
 from src.models.led_selection import LedSelection
 
 def criar_faixa_resultado(self) -> None:
-        self.frame_faixa_resultado = tk.Frame(self.frame_principal, bg=self.COR_NEUTRO, height=64)
+        self.frame_faixa_resultado = tk.Frame(self.frame_principal, bg=self.COR_NEUTRO, height=48, highlightthickness=1, highlightbackground=self.COR_BORDA)
         self.frame_faixa_resultado.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 8))
         self.frame_faixa_resultado.pack_propagate(False)
 

@@ -10,17 +10,18 @@ from src.ui.desktop_operation_window import DesktopOperationWindow
 
 
 # ---------------------------------------------------------------------------
-# Identidade visual exclusiva da branch display
+# Identidade visual industrial ODIN - LED
 # ---------------------------------------------------------------------------
-# O amarelo continua sendo a assinatura do ODIN, mas não ocupa todos os
-# elementos. Fundos, cartões e bordas usam uma escala grafite; azul, violeta,
-# verde e vermelho comunicam contexto e estado.
+# Ciano identifica navegação e ações; verde/vermelho/âmbar mantêm a
+# semântica de inspeção e o amarelo das ferramentas de ROI.
 DISPLAY_YELLOW = "#F5C518"
 DISPLAY_YELLOW_DARK = "#C99700"
 DISPLAY_YELLOW_SOFT = "#FFE27A"
-DISPLAY_BLUE = "#2596BE"
-DISPLAY_BLUE_LIGHT = "#7DD3FC"
-DISPLAY_BLUE_DARK = "#102C3A"
+DISPLAY_BLUE = "#159FB9"
+DISPLAY_BLUE_LIGHT = "#7BE4F5"
+DISPLAY_BLUE_DARK = "#103847"
+DISPLAY_ACCENT = "#32D5F0"
+DISPLAY_ACCENT_DARK = "#10637D"
 DISPLAY_PURPLE = "#8B5CF6"
 DISPLAY_PURPLE_LIGHT = "#C4B5FD"
 DISPLAY_PURPLE_DARK = "#271E3A"
@@ -32,14 +33,14 @@ DISPLAY_DANGER_LIGHT = "#FCA5A5"
 DISPLAY_DANGER_DARK = "#35181B"
 DISPLAY_WARNING = "#F59E0B"
 
-DISPLAY_DARK = "#0B0F14"
-DISPLAY_DARK_ALT = "#101720"
-DISPLAY_DARK_CARD = "#151D27"
-DISPLAY_DARK_RAISED = "#1C2633"
-DISPLAY_DARK_HOVER = "#243140"
-DISPLAY_BORDER = "#2B3746"
-DISPLAY_BORDER_STRONG = "#3A485A"
-DISPLAY_MUTED = "#9AA7B6"
+DISPLAY_DARK = "#06121B"
+DISPLAY_DARK_ALT = "#081C29"
+DISPLAY_DARK_CARD = "#0B2432"
+DISPLAY_DARK_RAISED = "#103140"
+DISPLAY_DARK_HOVER = "#18485B"
+DISPLAY_BORDER = "#27596B"
+DISPLAY_BORDER_STRONG = "#367C91"
+DISPLAY_MUTED = "#A5BFCD"
 DISPLAY_INK = "#17130A"
 DISPLAY_WHITE = "#F5F7FA"
 
@@ -130,6 +131,7 @@ _BACKGROUND_OPTIONS = {
 }
 
 _SECTION_TITLES = {
+    "inspeção em tempo real",
     "imagem principal · ao vivo",
     "imagem principal • ao vivo",
     "mapa de intensidade",
@@ -159,18 +161,18 @@ class ButtonStyle:
 
 _BUTTON_STYLES = {
     "primary": ButtonStyle(
-        DISPLAY_YELLOW_DARK,
-        DISPLAY_INK,
-        DISPLAY_YELLOW,
-        DISPLAY_INK,
-        DISPLAY_YELLOW,
+        DISPLAY_ACCENT_DARK,
+        DISPLAY_WHITE,
+        DISPLAY_BLUE,
+        DISPLAY_WHITE,
+        DISPLAY_ACCENT,
     ),
     "secondary": ButtonStyle(
         DISPLAY_DARK_RAISED,
-        DISPLAY_YELLOW_SOFT,
+        DISPLAY_WHITE,
         DISPLAY_DARK_HOVER,
-        DISPLAY_YELLOW,
-        DISPLAY_YELLOW_DARK,
+        DISPLAY_BLUE_LIGHT,
+        DISPLAY_BORDER_STRONG,
     ),
     "info": ButtonStyle(
         DISPLAY_BLUE_DARK,
@@ -180,11 +182,11 @@ _BUTTON_STYLES = {
         DISPLAY_BLUE,
     ),
     "selection": ButtonStyle(
-        DISPLAY_PURPLE_DARK,
-        DISPLAY_PURPLE_LIGHT,
-        DISPLAY_PURPLE,
+        DISPLAY_BLUE_DARK,
+        DISPLAY_BLUE_LIGHT,
+        DISPLAY_DARK_HOVER,
         DISPLAY_WHITE,
-        DISPLAY_PURPLE,
+        DISPLAY_BORDER_STRONG,
     ),
     "success": ButtonStyle(
         DISPLAY_SUCCESS_DARK,
@@ -209,9 +211,9 @@ _BUTTON_STYLES = {
     ),
     "icon": ButtonStyle(
         DISPLAY_DARK_RAISED,
-        DISPLAY_YELLOW,
+        DISPLAY_BLUE_LIGHT,
         DISPLAY_DARK_HOVER,
-        DISPLAY_YELLOW_SOFT,
+        DISPLAY_WHITE,
         DISPLAY_BORDER,
     ),
     "tab": ButtonStyle(
@@ -275,7 +277,7 @@ def classificar_acao_botao(texto: str) -> str:
         return "tab"
     if any(
         termo in normalizado
-        for termo in ("remover", "excluir", "apagar", "limpar selecao")
+        for termo in ("remover", "excluir", "apagar", "limpar selecao", "parar camera")
     ):
         return "danger"
     if normalizado in {"hora on"}:
@@ -286,6 +288,7 @@ def classificar_acao_botao(texto: str) -> str:
         termo in normalizado
         for termo in (
             "selecionar leds",
+            "selecionando",
             "detectar leds",
             "configurar leds",
             "adicionar",
@@ -299,6 +302,7 @@ def classificar_acao_botao(texto: str) -> str:
         for termo in (
             "tela ao vivo",
             "carregar imagem",
+            "abrir imagem",
             "camera",
         )
     ):
@@ -344,8 +348,7 @@ def instalar_paleta_display() -> None:
     ODINView.COR_AZUL = DISPLAY_BLUE_LIGHT
     ODINView.COR_AMARELO = DISPLAY_YELLOW
     ODINView.COR_NEUTRO = DISPLAY_DARK_HOVER
-    # Mantém verde para resultado OK, mas a marca do ODIN passa a ser âmbar.
-    ODINView.COR_VERDE_CLARO = DISPLAY_YELLOW
+    ODINView.COR_VERDE_CLARO = DISPLAY_SUCCESS_LIGHT
 
     DesktopOperationWindow.COLOR_WAITING = DISPLAY_DARK_ALT
     DesktopOperationWindow.COLOR_POSITIONING = DISPLAY_BLUE_DARK
@@ -466,7 +469,7 @@ def _instalar_hover_botao(widget, estilo: ButtonStyle) -> None:
             "<Enter>",
             lambda _evento, botao=widget: _aplicar_estado_hover(
                 botao,
-                botao._display_button_style,
+                obter_estilo_botao_display(_obter(botao, "text")),
                 True,
             ),
             add="+",
@@ -475,7 +478,7 @@ def _instalar_hover_botao(widget, estilo: ButtonStyle) -> None:
             "<Leave>",
             lambda _evento, botao=widget: _aplicar_estado_hover(
                 botao,
-                botao._display_button_style,
+                obter_estilo_botao_display(_obter(botao, "text")),
                 False,
             ),
             add="+",
@@ -503,7 +506,7 @@ def _aplicar_estilo_botao(widget, texto: str) -> None:
 
 
 def aplicar_tema_widget(widget) -> None:
-    """Aplica o tema dark/âmbar, preservando significado e hierarquia."""
+    """Aplica o tema industrial azul/ciano, preservando estados de inspeção."""
     classe = _classe_widget(widget)
     alteracoes = {}
 
@@ -572,10 +575,10 @@ def aplicar_tema_widget(widget) -> None:
         )
     elif classe == "Label":
         texto_normalizado = _normalizar_texto(texto_original)
-        if texto_normalizado == "odin":
-            _configurar(widget, foreground=DISPLAY_YELLOW)
+        if texto_normalizado in {"odin", "odin - led", "led"}:
+            _configurar(widget, foreground=DISPLAY_ACCENT)
         elif texto_original.strip().lower() in _SECTION_TITLES:
-            _configurar(widget, foreground=DISPLAY_YELLOW_SOFT)
+            _configurar(widget, foreground=DISPLAY_BLUE_LIGHT)
 
     if classe == "Canvas":
         _tematizar_itens_canvas(widget)
@@ -610,18 +613,18 @@ def configurar_estilos_ttk_display(root) -> None:
             "background": DISPLAY_DARK_RAISED,
             "foreground": DISPLAY_WHITE,
             "bordercolor": DISPLAY_BORDER,
-            "focuscolor": DISPLAY_YELLOW_DARK,
+            "focuscolor": DISPLAY_ACCENT_DARK,
             "padding": (10, 7),
         },
         "TCheckbutton": {
             "background": DISPLAY_DARK_CARD,
             "foreground": DISPLAY_WHITE,
-            "focuscolor": DISPLAY_YELLOW_DARK,
+            "focuscolor": DISPLAY_ACCENT_DARK,
         },
         "TRadiobutton": {
             "background": DISPLAY_DARK_CARD,
             "foreground": DISPLAY_WHITE,
-            "focuscolor": DISPLAY_YELLOW_DARK,
+            "focuscolor": DISPLAY_ACCENT_DARK,
         },
         "TNotebook": {
             "background": DISPLAY_DARK,
@@ -642,14 +645,14 @@ def configurar_estilos_ttk_display(root) -> None:
         },
         "Treeview.Heading": {
             "background": DISPLAY_DARK_RAISED,
-            "foreground": DISPLAY_YELLOW_SOFT,
+            "foreground": DISPLAY_BLUE_LIGHT,
             "bordercolor": DISPLAY_BORDER,
             "relief": "flat",
         },
         "TEntry": {
             "fieldbackground": DISPLAY_DARK,
             "foreground": DISPLAY_WHITE,
-            "insertcolor": DISPLAY_YELLOW,
+            "insertcolor": DISPLAY_ACCENT,
             "bordercolor": DISPLAY_BORDER,
             "lightcolor": DISPLAY_BORDER,
             "darkcolor": DISPLAY_BORDER,
@@ -658,27 +661,27 @@ def configurar_estilos_ttk_display(root) -> None:
             "fieldbackground": DISPLAY_DARK,
             "background": DISPLAY_DARK_RAISED,
             "foreground": DISPLAY_WHITE,
-            "arrowcolor": DISPLAY_YELLOW,
+            "arrowcolor": DISPLAY_ACCENT,
             "bordercolor": DISPLAY_BORDER,
         },
         "Vertical.TScrollbar": {
             "background": DISPLAY_DARK_RAISED,
             "troughcolor": DISPLAY_DARK,
             "bordercolor": DISPLAY_DARK,
-            "arrowcolor": DISPLAY_YELLOW,
+            "arrowcolor": DISPLAY_ACCENT,
         },
         "Horizontal.TScrollbar": {
             "background": DISPLAY_DARK_RAISED,
             "troughcolor": DISPLAY_DARK,
             "bordercolor": DISPLAY_DARK,
-            "arrowcolor": DISPLAY_YELLOW,
+            "arrowcolor": DISPLAY_ACCENT,
         },
         "TScale": {
             "background": DISPLAY_DARK_CARD,
             "troughcolor": DISPLAY_DARK,
         },
         "TProgressbar": {
-            "background": DISPLAY_YELLOW_DARK,
+            "background": DISPLAY_ACCENT_DARK,
             "troughcolor": DISPLAY_DARK,
             "bordercolor": DISPLAY_BORDER,
         },
@@ -694,14 +697,14 @@ def configurar_estilos_ttk_display(root) -> None:
         style.map(
             "TButton",
             background=[
-                ("pressed", DISPLAY_YELLOW_DARK),
+                ("pressed", DISPLAY_ACCENT_DARK),
                 ("active", DISPLAY_DARK_HOVER),
             ],
             foreground=[
-                ("pressed", DISPLAY_INK),
-                ("active", DISPLAY_YELLOW_SOFT),
+                ("pressed", DISPLAY_WHITE),
+                ("active", DISPLAY_BLUE_LIGHT),
             ],
-            bordercolor=[("focus", DISPLAY_YELLOW_DARK)],
+            bordercolor=[("focus", DISPLAY_ACCENT_DARK)],
         )
         style.map(
             "Treeview",
@@ -711,11 +714,11 @@ def configurar_estilos_ttk_display(root) -> None:
         style.map(
             "TNotebook.Tab",
             background=[
-                ("selected", DISPLAY_YELLOW_DARK),
+                ("selected", DISPLAY_ACCENT_DARK),
                 ("active", DISPLAY_DARK_HOVER),
             ],
             foreground=[
-                ("selected", DISPLAY_INK),
+                ("selected", DISPLAY_WHITE),
                 ("active", DISPLAY_WHITE),
             ],
         )
@@ -730,7 +733,7 @@ def configurar_estilos_ttk_display(root) -> None:
 
 
 class DisplayThemeMixin:
-    """Tema exclusivo da branch display, aplicado à interface inteira."""
+    """Tema industrial ODIN - LED, aplicado à interface inteira."""
 
     def __init__(self, *args, **kwargs) -> None:
         self._display_theme_after_id = None
@@ -750,7 +753,7 @@ class DisplayThemeMixin:
             root.option_add("*Button.background", DISPLAY_DARK_RAISED)
             root.option_add("*Button.foreground", DISPLAY_WHITE)
             root.option_add("*Button.activeBackground", DISPLAY_DARK_HOVER)
-            root.option_add("*Button.activeForeground", DISPLAY_YELLOW_SOFT)
+            root.option_add("*Button.activeForeground", DISPLAY_BLUE_LIGHT)
             root.option_add("*Entry.background", DISPLAY_DARK)
             root.option_add("*Entry.foreground", DISPLAY_WHITE)
             root.option_add("*Listbox.background", DISPLAY_DARK)

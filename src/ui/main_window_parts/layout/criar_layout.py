@@ -12,16 +12,27 @@ def aplicar_layout_responsivo(self, largura: int, altura: int) -> None:
         return
     duas_linhas, compacto = perfil
     self.frame_botoes.grid_configure(
-        row=1 if duas_linhas else 0,
-        column=0 if duas_linhas else 1,
+        row=3 if duas_linhas else 2,
+        column=0,
+        columnspan=3 if duas_linhas else 2,
+        padx=0 if duas_linhas else (0, 4),
+        pady=(0, 3) if duas_linhas else 0,
+    )
+    self.frame_topo_direita.grid_configure(
+        row=2, column=0 if duas_linhas else 2,
         columnspan=3 if duas_linhas else 1,
-        pady=(0, 6) if duas_linhas else (6, 6),
     )
     self.frame_metadados.configure(height=52 if compacto else 64)
-    self.frame_faixa_resultado.configure(height=52 if compacto else 64)
-    self.label_faixa_resultado.configure(font=("Segoe UI", 18 if compacto else 22, "bold"))
-    for linha, tamanho in enumerate((170, 110, 54) if compacto else (270, 152, 72)):
+    self.frame_faixa_resultado.configure(height=36 if compacto else 48)
+    self.label_faixa_resultado.configure(font=("Segoe UI", 15 if compacto else 20, "bold"))
+    # Câmera, quatro visões técnicas, diagnóstico e histórico.
+    for linha, tamanho in enumerate((135, 82, 66, 48) if compacto else (260, 135, 100, 72)):
         self.frame_dashboard.grid_rowconfigure(linha, minsize=tamanho)
+    self.label_resultado_grande.configure(
+        font=("Segoe UI", 15 if compacto else 21, "bold"),
+        wraplength=220 if duas_linhas else (275 if compacto else 350),
+    )
+    self.tabela_historico.configure(height=1 if compacto else 2)
     self._perfil_layout_principal = perfil
 
 

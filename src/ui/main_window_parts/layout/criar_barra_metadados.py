@@ -6,6 +6,8 @@ def criar_barra_metadados(self) -> None:
         self.frame_principal,
         bg=self.COR_CARD,
         height=64,
+        highlightthickness=1,
+        highlightbackground=self.COR_BORDA,
     )
     self.frame_metadados.pack(
         fill=tk.X,

@@ -20,6 +20,14 @@ lógica existente de análise/câmera são preservados. A barra reorganiza os
 controles em duas linhas abaixo de 1200 px; abaixo de 800 px de altura o
 painel usa um perfil compacto.
 
+O tema industrial usa fundos azul-petróleo, bordas ciano, cabeçalho vetorial
+ODIN - LED e ações destacadas. O painel de resultado acompanha a câmera e as
+quatro visões técnicas; debug, log e histórico ocupam faixas de largura
+integral. Verde, vermelho e âmbar continuam representando estados reais da
+inspeção. Não são adicionadas métricas simuladas, dependências, threads ou
+alterações de classificação. O tema compartilhado alcança as páginas
+internas e a Produção F2.
+
 Seleção de câmera, seleção de ROIs, configurações e gerenciamento de
 projetos LED são páginas internas `PaginaInterna`, montadas na raiz Tk
 existente. O cabeçalho Voltar e Esc delegam ao controlador da página, que

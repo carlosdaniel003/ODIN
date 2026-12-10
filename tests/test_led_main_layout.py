@@ -16,15 +16,15 @@ class LedMainLayoutTests(unittest.TestCase):
     def test_redimensionar_muda_perfil_sem_reconfigurar_a_cada_pixel(self):
         view = Mock()
         aplicar_layout_responsivo(view, 1366, 768)
-        self.assertEqual(0, view.frame_botoes.grid_configure.call_args.kwargs["row"])
-        view.frame_dashboard.grid_rowconfigure.assert_any_call(0, minsize=170)
+        self.assertEqual(2, view.frame_botoes.grid_configure.call_args.kwargs["row"])
+        view.frame_dashboard.grid_rowconfigure.assert_any_call(0, minsize=135)
         aplicar_layout_responsivo(view, 1360, 765)
         self.assertEqual(1, view.frame_botoes.grid_configure.call_count)
         aplicar_layout_responsivo(view, 1024, 640)
         self.assertEqual(3, view.frame_botoes.grid_configure.call_args.kwargs["columnspan"])
         aplicar_layout_responsivo(view, 1920, 1080)
-        self.assertEqual(1, view.frame_botoes.grid_configure.call_args.kwargs["columnspan"])
-        view.frame_dashboard.grid_rowconfigure.assert_any_call(0, minsize=270)
+        self.assertEqual(2, view.frame_botoes.grid_configure.call_args.kwargs["columnspan"])
+        view.frame_dashboard.grid_rowconfigure.assert_any_call(0, minsize=260)
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ def criar_painel_principal(self) -> None:
 
     self.criar_titulo_card(
         frame_titulo_principal,
-        "Imagem principal • Ao vivo",
+        "INSPEÇÃO EM TEMPO REAL",
     ).grid(
         row=0,
         column=0,
@@ -45,7 +45,7 @@ def criar_painel_principal(self) -> None:
         text="▣ Screenshot",
         command=(callback_screenshot if callable(callback_screenshot) else lambda: None),
         bg=self.COR_CARD_2,
-        fg=self.COR_AMARELO,
+        fg=self.COR_AZUL,
         disabledforeground=self.COR_TEXTO_3,
         activebackground=self.COR_BORDA,
         activeforeground=self.COR_TEXTO,
@@ -71,7 +71,7 @@ def criar_painel_principal(self) -> None:
         text="↻ 0°",
         command=self.rotacionar_imagem_principal,
         bg=self.COR_CARD_2,
-        fg=self.COR_AMARELO,
+        fg=self.COR_AZUL,
         activebackground=self.COR_BORDA,
         activeforeground=self.COR_TEXTO,
         relief=tk.FLAT,

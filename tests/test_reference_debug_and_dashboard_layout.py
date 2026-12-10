@@ -131,7 +131,7 @@ class ReferenceDebugContextTests(unittest.TestCase):
 
 
 class DashboardLayoutTests(unittest.TestCase):
-    def test_topo_contem_somente_principal_e_resultado(self):
+    def test_resultado_acompanha_camera_e_visoes_tecnicas(self):
         area = inspect.getsource(criar_area_dashboard)
         central = inspect.getsource(criar_painel_central)
 
@@ -140,8 +140,9 @@ class DashboardLayoutTests(unittest.TestCase):
         self.assertNotIn("grid_columnconfigure(2", area)
         self.assertNotIn("canvas_mapa_intensidade", central)
         self.assertIn('"RESULTADO GERAL"', central)
+        self.assertIn("rowspan=2", central)
 
-    def test_faixa_inferior_tem_seis_paineis_na_ordem_solicitada(self):
+    def test_visoes_tecnicas_e_diagnosticos_preservam_os_seis_paineis(self):
         fonte = inspect.getsource(criar_painel_direito)
         titulos = [
             '"Imagem de teste • Canal V"',
@@ -153,12 +154,13 @@ class DashboardLayoutTests(unittest.TestCase):
         ]
         posicoes = [fonte.index(titulo) for titulo in titulos]
         self.assertEqual(posicoes, sorted(posicoes))
-        self.assertIn("for coluna in range(6)", fonte)
-        self.assertIn("column=5", fonte)
+        self.assertIn("for coluna in range(4)", fonte)
+        self.assertIn("self.frame_diagnostico.grid(row=2, column=0, columnspan=2", fonte)
 
     def test_historico_ocupa_as_duas_colunas_do_novo_grid(self):
         fonte = inspect.getsource(criar_tabela_inferior)
         self.assertIn("columnspan=2", fonte)
+        self.assertIn("row=3", fonte)
 
 
 if __name__ == "__main__":

@@ -16,19 +16,19 @@ class PaginaInterna(tk.Frame):
         self._titulo = titulo
         self._acao_voltar = self.destroy
         self.acao_confirmar = None
-        barra = tk.Frame(self, bg="#050B14")
+        barra = tk.Frame(self, bg="#081C29", highlightbackground="#27596B", highlightthickness=1)
         barra.pack(side=tk.TOP, fill=tk.X)
         tk.Label(
-            barra, text="ODIN - LED", bg="#050B14", fg="#22C55E",
+            barra, text="ODIN - LED", bg="#081C29", fg="#32D5F0",
             font=("Segoe UI", 12, "bold"),
         ).pack(side=tk.LEFT, padx=(16, 12), pady=7)
         self._label_titulo = tk.Label(
-            barra, text=titulo, bg="#050B14", fg="#E5E7EB",
+            barra, text=titulo, bg="#081C29", fg="#E5E7EB",
             font=("Segoe UI", 10, "bold"),
         )
         self._label_titulo.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tk.Button(
-            barra, text="Voltar", command=self.voltar, bg="#132033",
+            barra, text="Voltar", command=self.voltar, bg="#103140",
             fg="#E5E7EB", relief=tk.FLAT, padx=14, pady=4,
         ).pack(side=tk.RIGHT, padx=16, pady=5)
 

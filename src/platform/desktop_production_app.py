@@ -353,6 +353,6 @@ class DesktopProductionApp(
         else:
             self.botao_operacao.pack(
                 side=tk.RIGHT,
-                padx=(0, 8),
-                pady=18,
+                padx=4,
+                pady=4,
             )

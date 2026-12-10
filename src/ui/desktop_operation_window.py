@@ -122,7 +122,7 @@ class DesktopOperationWindow:
 
         self.brand_label = tk.Label(
             self.analysis_panel,
-            text="ODIN  |  MODO PRODUÇÃO",
+            text="ODIN - LED  |  PRODUÇÃO F2",
             font=("DejaVu Sans", 18, "bold"),
             bg=self.COLOR_WAITING,
             fg="#FFFFFF",

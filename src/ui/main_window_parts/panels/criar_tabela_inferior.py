@@ -5,7 +5,7 @@ from tkinter import ttk
 def criar_tabela_inferior(self) -> None:
     self.frame_tabela = self.criar_card(self.frame_dashboard)
     self.frame_tabela.grid(
-        row=2,
+        row=3,
         column=0,
         columnspan=2,
         sticky="nsew",
@@ -54,14 +54,14 @@ def criar_tabela_inferior(self) -> None:
         "observacao": "Observação",
     }
     larguras = {
-        "id": 100,
-        "posicao": 120,
-        "status": 90,
-        "confianca": 95,
-        "v_mean": 80,
-        "v_max": 80,
-        "glow": 80,
-        "observacao": 460,
+        "id": 65,
+        "posicao": 100,
+        "status": 95,
+        "confianca": 85,
+        "v_mean": 65,
+        "v_max": 65,
+        "glow": 65,
+        "observacao": 280,
     }
 
     for coluna in colunas:

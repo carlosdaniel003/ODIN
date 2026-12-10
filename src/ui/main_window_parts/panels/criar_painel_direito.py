@@ -59,10 +59,11 @@ def _criar_card_texto(
         bg="#020617",
         fg=self.COR_TEXTO_2,
         insertbackground=self.COR_TEXTO,
-        font=("Consolas", 7),
+        font=("Consolas", 9),
         relief=tk.FLAT,
         wrap=tk.WORD,
-        height=4,
+        height=1,
+        width=1,
         bd=0,
     )
     texto.grid(
@@ -81,8 +82,7 @@ def _criar_card_texto(
 
 
 def criar_painel_direito(self) -> None:
-    # Faixa única de diagnóstico: seis cards lado a lado na ordem definida
-    # para investigação visual e técnica da análise.
+    # Quatro visões técnicas abaixo da câmera; os textos ocupam uma faixa própria.
     self.frame_direito = tk.Frame(
         self.frame_dashboard,
         bg=self.COR_FUNDO_APP,
@@ -90,12 +90,12 @@ def criar_painel_direito(self) -> None:
     self.frame_direito.grid(
         row=1,
         column=0,
-        columnspan=2,
         sticky="nsew",
+        padx=(0, 4),
         pady=(0, 4),
     )
     self.frame_direito.grid_rowconfigure(0, weight=1)
-    for coluna in range(6):
+    for coluna in range(4):
         self.frame_direito.grid_columnconfigure(
             coluna,
             weight=1,
@@ -154,29 +154,35 @@ def criar_painel_direito(self) -> None:
         padx=3,
     )
 
+    self.frame_diagnostico = tk.Frame(self.frame_dashboard, bg=self.COR_FUNDO_APP)
+    self.frame_diagnostico.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=(0, 4))
+    self.frame_diagnostico.grid_rowconfigure(0, weight=1)
+    self.frame_diagnostico.grid_columnconfigure(0, weight=3)
+    self.frame_diagnostico.grid_columnconfigure(1, weight=2)
+
     self.frame_debug, self.texto_resultados = _criar_card_texto(
         self,
-        self.frame_direito,
+        self.frame_diagnostico,
         "Debug técnico",
         "texto_resultados",
     )
     self.frame_debug.grid(
         row=0,
-        column=4,
+        column=0,
         sticky="nsew",
-        padx=3,
+        padx=(0, 3),
     )
 
     self.frame_log_producao, self.texto_log_producao = _criar_card_texto(
         self,
-        self.frame_direito,
+        self.frame_diagnostico,
         "Log produção",
         "texto_log_producao",
         "Nenhuma análise de produção registrada.",
     )
     self.frame_log_producao.grid(
         row=0,
-        column=5,
+        column=1,
         sticky="nsew",
         padx=(3, 0),
     )
