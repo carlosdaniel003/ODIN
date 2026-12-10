@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
-from pathlib import Path
 from uuid import uuid4
 
 from src.platform.led_project_repository import normalizar_nome_projeto_led
@@ -325,8 +323,4 @@ def sincronizar_espelho_legado(
 
 
 def escrever_configuracao(repository, configuracao: dict) -> dict:
-    arquivo = Path(repository.config_file)
-    arquivo.parent.mkdir(parents=True, exist_ok=True)
-    with open(arquivo, "w", encoding="utf-8") as destino:
-        json.dump(configuracao, destino, indent=4, ensure_ascii=False)
-    return configuracao
+    return repository.escrever_configuracao_atomica(configuracao)

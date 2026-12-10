@@ -15,7 +15,7 @@ F2 e F3 compartilham componentes de baixo nível — câmera, extração de cara
 ### Interface ODIN - LED (`display-tracking-on`)
 
 Migração Qt iniciada: instale `requirements-qt.txt` e execute
-`python main.py --qt` para interface visual, câmera ao vivo e análise manual de engenharia (projetos somente leitura). A entrada padrão
+`python main.py --qt` para interface visual, câmera ao vivo e análise manual de engenharia (projetos e referências com salvamento explícito). A entrada padrão
 continua industrial/Tkinter. Consulte [plano e limites da migração](docs/QT_MIGRATION.md).
 
 A tela principal passa a usar a identificação **ODIN - LED**, sem os botões

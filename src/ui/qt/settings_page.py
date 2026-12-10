@@ -1,0 +1,173 @@
+"""Configurações e referências LED em página interna Qt."""
+from __future__ import annotations
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+)
+from config import CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX
+from src.ui.qt.engineering_pages import RoiCanvas, page_heading
+
+
+class SettingsPage(QWidget):
+    back = Signal()
+    changed = Signal()
+
+    def __init__(self, session):
+        super().__init__()
+        self.session = session
+        self.frame = None
+        self.rois = []
+        self.entries = []
+        layout = QVBoxLayout(self)
+        page_heading(layout, "CONFIGURAÇÕES · REFERÊNCIAS ÓPTICAS", self.back.emit)
+        row = QHBoxLayout()
+        self.canvas = RoiCanvas()
+        row.addWidget(self.canvas, 2)
+        side = QFrame()
+        side.setObjectName("toolbarCard")
+        form = QVBoxLayout(side)
+        self.project = QLabel()
+        self.project.setWordWrap(True)
+        form.addWidget(self.project)
+        self.roi = QComboBox()
+        self.roi.currentIndexChanged.connect(self._show_roi)
+        self.kind = QComboBox()
+        for text, value in (("ACESO", "on"), ("APAGADO", "off"), ("POUCA LUZ", "low_light")):
+            self.kind.addItem(text, value)
+        self.scope = QComboBox()
+        self.scope.addItem("Projeto", "project")
+        self.scope.addItem("Global (todos os projetos)", "global")
+        fields = QFormLayout()
+        fields.addRow("ROI do snapshot", self.roi)
+        fields.addRow("Estado real", self.kind)
+        fields.addRow("Escopo", self.scope)
+        form.addLayout(fields)
+        self.add = QPushButton("Capturar nova referência")
+        self.add.clicked.connect(lambda: self._capture())
+        form.addWidget(self.add)
+        self.references = QListWidget()
+        form.addWidget(self.references, 1)
+        replace = QPushButton("Substituir referência selecionada")
+        replace.clicked.connect(lambda: self._capture(replace=True))
+        form.addWidget(replace)
+        remove = QPushButton("Remover referência selecionada")
+        remove.clicked.connect(self._remove)
+        form.addWidget(remove)
+        form.addWidget(QLabel("CÂMERA · PRÓXIMA CONEXÃO"))
+        self.fps = QSpinBox()
+        self.fps.setRange(0, CAMERA_FPS_MAX)
+        self.fps.setSpecialValueText("Automático")
+        self.format = QComboBox()
+        self.format.addItems(list(CAMERA_FORMATS))
+        self.rotation = QComboBox()
+        for value in CAMERA_ROTATIONS:
+            self.rotation.addItem(f"{value}°", value)
+        fields = QFormLayout()
+        fields.addRow("FPS solicitado", self.fps)
+        fields.addRow("Formato", self.format)
+        fields.addRow("Rotação", self.rotation)
+        form.addLayout(fields)
+        self.save_camera = QPushButton("Salvar configuração de câmera")
+        self.save_camera.clicked.connect(self._save_camera)
+        form.addWidget(self.save_camera)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        form.addWidget(self.status)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(side)
+        scroll.setMinimumWidth(285)
+        row.addWidget(scroll, 1)
+        layout.addLayout(row, 1)
+
+    def start(self, frame, image, camera_idle):
+        self.session.refresh_references()
+        self.frame = frame
+        self.rois = list(self.session.draft.rois) if frame is not None else []
+        self.roi.blockSignals(True)
+        self.roi.clear()
+        self.roi.addItems([roi.id for roi in self.rois])
+        self.roi.blockSignals(False)
+        if image is not None:
+            self.canvas.set_image(image)
+        else:
+            self.canvas.clear_image()
+        self._show_roi(self.roi.currentIndex())
+        settings = self.session.camera_settings()
+        self.fps.setValue(settings["fps"])
+        self.format.setCurrentText(settings["format"])
+        self.rotation.setCurrentIndex(self.rotation.findData(settings["rotation"]))
+        self.save_camera.setEnabled(camera_idle)
+        self.status.setText("Snapshot fixo. Confirme o estado físico do LED. Pare a câmera para alterar parâmetros.")
+        self.refresh()
+
+    def refresh(self):
+        self.project.setText("Projeto: " + (self.session.draft.name or "não selecionado"))
+        self.references.clear()
+        self.entries.clear()
+        for kind, entries in self.session.draft.references.items():
+            for entry in entries:
+                self.entries.append((kind, entry["scope"], entry["index"]))
+                sample = entry["sample"]
+                title = {"on": "ACESO", "off": "APAGADO", "low_light": "POUCA LUZ"}[kind]
+                self.references.addItem(f"{title} · {entry['scope']} · {sample.get('image_path') or 'features'}")
+        self.add.setEnabled(self.frame is not None and bool(self.rois) and bool(self.session.draft.name))
+
+    def _show_roi(self, index):
+        self.canvas.show_rois(self.rois, index)
+
+    def _capture(self, replace=False):
+        idx = self.roi.currentIndex()
+        if self.frame is None or idx < 0:
+            self.status.setText("Abra uma imagem com as ROIs do projeto.")
+            return
+        if replace:
+            row = self.references.currentRow()
+            if row < 0:
+                return
+            kind, scope, index = self.entries[row]
+        else:
+            kind, scope, index = self.kind.currentData(), self.scope.currentData(), None
+        title = {"on": "ACESO", "off": "APAGADO", "low_light": "POUCA LUZ"}[kind]
+        if QMessageBox.question(self, "Confirmar referência", f"Registrar {title} no escopo {scope}? Confirme o estado físico do LED.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.session.capture_reference(self.frame, self.rois[idx], kind, scope, index)
+            self.refresh()
+            self.changed.emit()
+            self.status.setText("Referência salva.")
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _remove(self):
+        row = self.references.currentRow()
+        if row < 0:
+            return
+        if QMessageBox.question(self, "Remover referência", "Remover da biblioteca? A foto será preservada.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.session.remove_reference(*self.entries[row])
+            self.refresh()
+            self.changed.emit()
+            self.status.setText("Referência removida.")
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _save_camera(self):
+        if not self.save_camera.isEnabled():
+            return
+        if QMessageBox.question(self, "Configuração da câmera", "Aplicar na próxima conexão? Alterar rotação pode exigir nova calibração de projetos existentes.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.session.save_camera_settings({
+                "fps": self.fps.value(),
+                "fps_mode": "manual" if self.fps.value() else "auto",
+                "format": self.format.currentText(),
+                "rotation": self.rotation.currentData(),
+            })
+            self.status.setText("Configuração salva para próxima conexão; o serviço pode limitar a negociação.")
+            self.changed.emit()
+        except Exception as exc:
+            self.status.setText(str(exc))

@@ -42,11 +42,26 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
 - **Somente leitura** do projeto salvo, rascunho em memória. Não é substituto
   da parametrização produtiva até a etapa 3B.
 
+## Etapa 3B — persistência e configurações Qt
+
+- Salvar rascunho ou salvar como novo projeto via Carregar LEDs, com confirmação.
+  Resolução mestre preservada; metadados adicionais mantidos.
+- Bloqueio de sobrescrita em projetos com metadados avançados não migrados;
+  salvar como novo não copia a calibração local.
+- Segmentos livres por vértices com confirmação/cancelamento do desenho.
+- Configurações: captura óptica de uma ROI do snapshot fixo, estados ACESO,
+  APAGADO e POUCA LUZ, escopos projeto/global, substituição e remoção explícitas.
+  Fotos anteriores são preservadas; limite existente de referências mantido.
+- FPS, formato e rotação persistidos com câmera parada para próxima conexão;
+  perfil real do serviço continua responsável pela negociação.
+- JSON publicado atomicamente nas rotas usadas pelo Qt, leitura estrita antes
+  de gravar. Não executar Qt e Tk simultaneamente sobre o mesmo arquivo.
+- Ainda faltam editores F2 especializados (presença, contorno, orientação),
+  zoom/arraste avançados, gerenciamento completo de nomes/ordem e aplicação
+  integral da resolução mestre na câmera. Não há autoridade produtiva.
+
 ## Próximas etapas — dependem de OK
 
-3B. Migrar persistência de projetos/ROIs, captura e edição de referências,
-    configuração de câmera, ferramentas avançadas e preservação de metadados F2.
-    Validar roundtrip e o editor de polígonos antes de habilitar gravação.
 4. Migrar Produção F2 preservando regras de presença, tracking, decisão,
    logs e atalhos. Validar com câmera física e comparar latência.
 5. Auditar regressão F2/F3, escolher entrada padrão Qt somente com validação

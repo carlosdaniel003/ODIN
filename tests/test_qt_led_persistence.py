@@ -1,0 +1,128 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+try:
+    from PySide6.QtWidgets import QApplication
+except ImportError:
+    QApplication = None
+
+
+@unittest.skipIf(QApplication is None, "Instale requirements-qt.txt")
+class QtPersistenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from src.infra.config_repository import ConfigRepository
+        from src.ui.qt.engineering import EngineeringSession
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "config.json"
+        self.repo = ConfigRepository(self.path)
+        self.session = EngineeringSession(self.repo)
+
+    def make_roi(self):
+        from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
+        return criar_segmento_livre_por_pontos([(30, 30), (50, 30), (48, 45), (30, 45)], "LED_001")
+
+    def test_save_and_reload_polygon_with_master_resolution(self):
+        roi = self.make_roi()
+        self.session.apply_rois([roi], (100, 80))
+        result = self.session.save_project("Teste", new=True)
+        self.assertEqual("TESTE", result.name)
+        self.assertEqual((100, 80), result.resolution)
+        self.assertEqual(roi.com_normalizacao(100, 80).to_dict(), result.rois[0].to_dict())
+        self.assertTrue(result.rois[0].eh_segmento_livre)
+        with self.assertRaises(ValueError):
+            self.session.save_project("TESTE", new=True)
+
+    def test_preserve_metadata_and_prevent_overwrite(self):
+        roi = self.make_roi().com_normalizacao(100, 80)
+        self.repo.escrever_configuracao_atomica({
+            "led_projects": {"ANTIGO": {
+                "name": "ANTIGO", "fixed_leds": [roi.to_dict()],
+                "references": {}, "updated_at": None,
+                "master_resolution": {"width": 100, "height": 80},
+                "f2_board_shape": {"preserve": [1, 2]},
+                "f2_orientation_references": {"preserve": 3},
+            }},
+            "settings": {"active_led_project": "ANTIGO"},
+            "other_subsystem": {"value": 42},
+        })
+        original = self.repo.carregar_configuracao_estrita()
+        self.session.use_project(self.session.read_project("ANTIGO"))
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        with self.assertRaises(ValueError):
+            self.session.save_project("ANTIGO")
+        self.assertEqual(original, self.repo.carregar_configuracao_estrita())
+        self.session.save_project("NOVO", new=True)
+        saved = self.repo.carregar_configuracao_estrita()
+        for key in ("fixed_leds", "master_resolution", "f2_board_shape", "f2_orientation_references"):
+            self.assertEqual(original["led_projects"]["ANTIGO"][key], saved["led_projects"]["ANTIGO"][key])
+        self.assertEqual(original["other_subsystem"], saved["other_subsystem"])
+        self.assertNotIn("f2_board_shape", saved["led_projects"]["NOVO"])
+
+    def test_reference_roundtrip_and_failed_write_keeps_original(self):
+        import numpy as np
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        self.session.save_project("TESTE", new=True)
+        frame = np.full((80, 100, 3), 180, dtype=np.uint8)
+        roi = self.session.draft.rois[0]
+        self.session.capture_reference(frame, roi, "on")
+        original = self.path.read_bytes()
+        entry = self.session.draft.references["on"][0]
+        first = Path(entry["sample"]["image_path"])
+        self.assertTrue(first.is_file())
+        self.assertTrue(entry["sample"]["features"])
+        with patch.object(self.repo, "escrever_configuracao_atomica", side_effect=OSError("write failed")):
+            with self.assertRaises(OSError):
+                self.session.capture_reference(frame, roi, "on", index=0)
+        self.assertEqual(original, self.path.read_bytes())
+        self.assertEqual([first], list(self.path.parent.glob("reference_qt_*.png")))
+        self.session.remove_reference("on", "project", 0)
+        self.assertEqual([], self.session.draft.references["on"])
+        self.assertTrue(first.exists())
+
+    def test_invalid_json_and_atomic_failure(self):
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        self.path.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(json.JSONDecodeError):
+            self.session.save_project("TESTE", new=True)
+        self.assertEqual("{broken", self.path.read_text(encoding="utf-8"))
+        self.path.write_text('{"old": 1}', encoding="utf-8")
+        with patch("src.infra.config_repository.os.replace", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.repo.escrever_configuracao_atomica({"new": 2})
+        self.assertEqual({"old": 1}, self.repo.carregar_configuracao_estrita())
+        self.assertEqual([], list(self.path.parent.glob(".odin-config-*.tmp")))
+
+    def test_polygon_editor_and_camera_settings(self):
+        import numpy as np
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        page = RoiPage()
+        try:
+            page.start(qimage_from_bgr(np.zeros((80, 100, 3), dtype=np.uint8)), (100, 80), [])
+            page.mode.setCurrentIndex(3)
+            for x, y in [(20, 20), (40, 20), (30, 40)]:
+                page._click(x, y)
+            page._finish_points()
+            self.assertTrue(page.rois[0].eh_segmento_livre)
+            self.assertEqual([], page.points)
+        finally:
+            page.close()
+        self.session.save_camera_settings({"rotation": 180, "format": "MJPG", "fps": 20, "fps_mode": "manual"})
+        camera = self.session.camera_settings()
+        self.assertEqual(180, camera["rotation"])
+        self.assertEqual("MJPG", camera["format"])
+        self.assertEqual(20, camera["fps"])
+
+
+if __name__ == "__main__":
+    unittest.main()

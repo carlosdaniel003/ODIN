@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime, timezone
 
@@ -145,6 +144,7 @@ def _normalizar_projetos(configuracao: dict) -> dict:
             # Referências e resolução mestre pertencem ao mesmo projeto das
             # máscaras e acompanham salvamento, renomeação e carregamento.
             projetos[nome] = {
+                **dados,  # Preserva metadados de outros subsistemas.
                 "name": nome,
                 "fixed_leds": leds,
                 "updated_at": dados.get("updated_at"),
@@ -226,14 +226,7 @@ def _escrever_configuracao(
     repository: ConfigRepository,
     configuracao: dict,
 ) -> None:
-    repository.config_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(repository.config_file, "w", encoding="utf-8") as arquivo:
-        json.dump(
-            configuracao,
-            arquivo,
-            indent=4,
-            ensure_ascii=False,
-        )
+    repository.escrever_configuracao_atomica(configuracao)
 
 
 def instalar_repositorio_projetos_led() -> None:
@@ -450,8 +443,13 @@ def instalar_repositorio_projetos_led() -> None:
         largura_base: int | None = None,
         altura_base: int | None = None,
         projeto: str | None = None,
+        *,
+        sincronizar_referencias: bool = False,
     ) -> dict:
-        configuracao = self.carregar_configuracao_existente_sem_alerta()
+        configuracao = (
+            self.carregar_configuracao_estrita() if sincronizar_referencias
+            else self.carregar_configuracao_existente_sem_alerta()
+        )
         if not configuracao:
             configuracao = _estrutura_base_configuracao()
 
@@ -507,6 +505,9 @@ def instalar_repositorio_projetos_led() -> None:
         configuracao["led_projects"] = projetos
 
         configuracao["fixed_leds"] = dados_leds
+        if sincronizar_referencias:
+            from src.platform.reference_project_store import sincronizar_espelho_legado
+            configuracao = sincronizar_espelho_legado(configuracao, nome)
         _escrever_configuracao(self, configuracao)
         return configuracao
 

@@ -1,19 +1,29 @@
 """Engineering session: read existing LED projects, edit a draft, inspect snapshots.
 
-No production scheduler, no persistence writes and no alternate classifier.
+No production scheduler or alternate classifier. Explicit writes reuse repositories.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+import cv2
+
+from src.core.feature_extractor import extrair_features_selecao
 
 from src.core.operation_engine import OperationEngine
 from src.core.roi_geometry import roi_dentro_imagem
 from src.core.visual_renderer import criar_pacote_renderizacoes_visuais
 from src.infra.config_repository import ConfigRepository
 from src.models.led_selection import LedSelection
-from src.platform.led_project_repository import instalar_repositorio_projetos_led
+from src.platform.led_project_repository import instalar_repositorio_projetos_led, normalizar_nome_projeto_led
 from src.platform.reference_project_sets import agregar_features_referencias
-from src.platform.reference_project_store import obter_referencias_ativas, TIPOS_REFERENCIA
+from src.platform.reference_capture import recortar_referencia_roi
+from src.platform.reference_project_store import (
+    obter_referencias_ativas, TIPOS_REFERENCIA, salvar_amostra_referencia,
+    sincronizar_espelho_legado, escrever_configuracao, remover_amostra_referencia,
+)
 
 
 def resolution_of(frame):
@@ -55,6 +65,7 @@ class EngineeringSession:
         instalar_repositorio_projetos_led()
         self.repository = repository if repository is not None else ConfigRepository()
         self.draft = ProjectDraft("", None, [], {})
+        self._loaded_geometry = None
 
     def projects(self):
         return self.repository.listar_projetos_led()
@@ -69,8 +80,117 @@ class EngineeringSession:
                       for kind in TIPOS_REFERENCIA}
         return ProjectDraft(name, resolution, rois, references)
 
+    @staticmethod
+    def _signature(draft):
+        return (draft.resolution, [roi.to_dict() for roi in draft.rois])
+
     def use_project(self, draft):
         self.draft = draft
+        self._loaded_geometry = self._signature(draft) if draft.name else None
+
+    def _strict_config(self):
+        return self.repository.carregar_configuracao_estrita()
+
+    def _raw_project(self, cfg, name):
+        projects = cfg.get("led_projects", {})
+        if not isinstance(projects, dict):
+            raise ValueError("Biblioteca de projetos inválida.")
+        for key, entry in projects.items():
+            if isinstance(entry, dict) and normalizar_nome_projeto_led(entry.get("name", key)) == name:
+                return entry
+        return {}
+
+    def save_project(self, name, *, new=False):
+        """Grava somente após ação explícita, sem sobrescrever calibrações avançadas."""
+        name = normalizar_nome_projeto_led(name)
+        if not name:
+            raise ValueError("Informe o nome do projeto.")
+        if not self.draft.rois or self.draft.resolution is None:
+            raise ValueError("Selecione ao menos uma ROI em uma imagem válida.")
+        validate_geometry(self.draft.rois, self.draft.resolution)
+        cfg = self._strict_config()
+        exists = name in self.projects()
+        if new:
+            if exists:
+                raise ValueError("Já existe um projeto com esse nome.")
+        elif not exists or name != self.draft.name:
+            raise ValueError("Use Salvar como novo para criar outro projeto.")
+        else:
+            stored = self.read_project(name)
+            if self._signature(stored) != self._loaded_geometry:
+                raise ValueError("O projeto foi alterado desde a leitura. Recarregue antes de salvar.")
+            if stored.resolution and stored.resolution != self.draft.resolution:
+                raise ValueError("Não é permitido alterar a resolução mestre neste editor.")
+            raw = self._raw_project(cfg, name)
+            basic = {"name", "fixed_leds", "updated_at", "references", "master_resolution"}
+            if any(value for key, value in raw.items() if key not in basic):
+                raise ValueError("Projeto com metadados avançados F2. Use Salvar como novo.")
+        self.repository.salvar_leds_fixos(self.draft.rois, *self.draft.resolution,
+                                         projeto=name, sincronizar_referencias=True)
+        self.use_project(self.read_project(name))
+        return self.draft
+
+    def capture_reference(self, frame, roi, kind, scope="project", index=None):
+        if kind not in TIPOS_REFERENCIA or scope not in ("project", "global"):
+            raise ValueError("Tipo ou escopo de referência inválido.")
+        self.draft.validate_frame(frame)
+        if not roi_dentro_imagem(roi, *resolution_of(frame)):
+            raise ValueError("ROI de referência fora da imagem.")
+        cfg = self._strict_config()
+        name = self.draft.name
+        if not name or not self._raw_project(cfg, name):
+            raise ValueError("Salve ou carregue um projeto já cadastrado antes de capturar referências.")
+        crop = recortar_referencia_roi(frame, roi)
+        if crop is None or not crop.size:
+            raise ValueError("Não foi possível recortar a referência.")
+        identifier = uuid4().hex
+        path = Path(self.repository.config_file).parent / f"reference_qt_{identifier}.png"
+        sample = {"id": identifier, "image_path": str(path),
+                  "features": extrair_features_selecao(frame, roi).to_dict(),
+                  "roi": roi.to_dict()}
+        updated = salvar_amostra_referencia(cfg, name, kind, sample, scope=scope, index=index)
+        active = self.repository.obter_projeto_led_ativo()
+        updated = sincronizar_espelho_legado(updated, active)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            ok, encoded = cv2.imencode(".png", crop)
+            if not ok:
+                raise RuntimeError("Falha ao codificar a referência.")
+            path.write_bytes(encoded.tobytes())
+            escrever_configuracao(self.repository, updated)
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        self.refresh_references()
+
+    def remove_reference(self, kind, scope, index):
+        cfg = self._strict_config()
+        if not self.draft.name or not self._raw_project(cfg, self.draft.name):
+            raise ValueError("Selecione um projeto já cadastrado.")
+        updated, removed = remover_amostra_referencia(cfg, self.draft.name, kind, scope, index)
+        if removed is None:
+            raise ValueError("Referência não encontrada.")
+        active = self.repository.obter_projeto_led_ativo()
+        escrever_configuracao(self.repository, sincronizar_espelho_legado(updated, active))
+        self.refresh_references()
+
+    def refresh_references(self):
+        cfg = self._strict_config()
+        self.draft.references = {kind: obter_referencias_ativas(cfg, self.draft.name, kind)
+                                 for kind in TIPOS_REFERENCIA}
+
+    def camera_settings(self):
+        return self.repository.obter_configuracoes_camera()
+
+    def save_camera_settings(self, updates):
+        self._strict_config()
+        settings = self.repository.obter_configuracoes_sistema()
+        camera = dict(settings["camera"])
+        camera.update(updates)
+        self.repository.salvar_configuracoes_sistema(
+            settings["save_analysis_results"], configuracoes_camera=camera,
+        )
+        return self.camera_settings()
 
     def apply_rois(self, rois, resolution):
         if self.draft.resolution is not None and self.draft.resolution != resolution:

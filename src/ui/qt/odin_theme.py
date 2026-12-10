@@ -132,7 +132,7 @@ QMenu { background: #0a1c2b; color: #eaf3f9; border: 1px solid #3984a0; }
 QMenu::item { padding: 6px 16px; }
 QMenu::item:selected { background: #125678; }
 QToolTip { background: #102b40; color: #eef8ff; border: 1px solid #28779d; }
-QPlainTextEdit, QTableWidget, QListWidget { background: #061522; color: #eaf3f9; border: 1px solid #24495e; border-radius: 5px; gridline-color: #24495e; }
+QPlainTextEdit, QTableWidget, QListWidget, QLineEdit { background: #061522; color: #eaf3f9; border: 1px solid #24495e; border-radius: 5px; gridline-color: #24495e; }
 QHeaderView::section { background: #12364a; color: #c9e5f3; border: 0; padding: 5px; }
 QScrollBar:vertical { background: #061522; width: 10px; }
 QScrollBar::handle:vertical { background: #27596b; min-height: 20px; border-radius: 4px; }

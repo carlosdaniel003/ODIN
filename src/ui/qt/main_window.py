@@ -16,6 +16,7 @@ from src.infra.image_io import carregar_imagem_opencv
 from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
 from src.ui.qt.engineering_pages import ProjectPage, RoiPage
+from src.ui.qt.settings_page import SettingsPage
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -205,11 +206,16 @@ class MainWindow(QMainWindow):
         self.project_page = ProjectPage(self.engineering)
         self.project_page.back.connect(self._back_to_dashboard)
         self.project_page.chosen.connect(self._project_chosen)
+        self.project_page.saved.connect(self._project_saved)
         self.pages.addWidget(self.project_page)
         self.roi_page = RoiPage()
         self.roi_page.back.connect(self._back_to_dashboard)
         self.roi_page.applied.connect(self._rois_applied)
         self.pages.addWidget(self.roi_page)
+        self.settings_page = SettingsPage(self.engineering)
+        self.settings_page.back.connect(self._back_to_dashboard)
+        self.settings_page.changed.connect(self._reset_verdict)
+        self.pages.addWidget(self.settings_page)
         self._sync_engineering_actions()
         self.camera.state_changed.connect(self._camera_state)
         self.camera.status_changed.connect(self._camera_status)
@@ -244,6 +250,28 @@ class MainWindow(QMainWindow):
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} carregado em memória: {len(draft.rois)} ROIs.")
         self._back_to_dashboard()
+
+    def _project_saved(self, draft):
+        self._reset_verdict()
+        self.log.appendPlainText(f"Projeto {draft.name} salvo: {len(draft.rois)} ROIs.")
+        self._back_to_dashboard()
+
+    def open_settings(self):
+        if self._job is not None or self.camera.state not in ("idle", "live"):
+            return
+        frame = self._frame
+        if frame is not None:
+            try:
+                self.engineering.draft.validate_frame(frame)
+            except ValueError:
+                frame = None
+        try:
+            image = qimage_from_bgr(frame) if frame is not None else None
+            self.settings_page.start(frame, image, self.camera.state == "idle")
+        except Exception as exc:
+            self.status.setText(str(exc))
+            return
+        self.pages.setCurrentWidget(self.settings_page)
 
     def open_roi_editor(self):
         if self._job is not None or self._frame is None:
@@ -510,7 +538,7 @@ class MainWindow(QMainWindow):
             ("Selecionar câmera", "camera", self.toggle_camera),
             ("Selecionar LEDs", "target", self.open_roi_editor),
             ("Carregar LEDs", "layers", self.open_projects),
-            ("Referências", "debug", self.open_projects),
+            ("Configurações", "debug", self.open_settings),
             ("Produção F2", "play", None),
             ("Analisar", "inspection", self.analyze),
             ("Limpar", "refresh", self.clear_image),
@@ -569,7 +597,7 @@ class MainWindow(QMainWindow):
         self.details.setWordWrap(True)
         self.details.setObjectName("expertsHint")
         layout.addWidget(self.details)
-        note = QLabel("Engenharia: resultados manuais não registram produção. Projetos somente leitura.")
+        note = QLabel("Engenharia: resultados manuais não registram produção. Salvamento explícito em Carregar LEDs.")
         note.setWordWrap(True)
         note.setObjectName("hint")
         layout.addWidget(note)

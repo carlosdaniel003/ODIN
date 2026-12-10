@@ -7,12 +7,13 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
-    QLabel, QListWidget, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from src.core.roi_geometry import pontos_segmento, roi_dentro_imagem
 from src.models.led_selection import LedSelection
 from src.ui.qt.engineering import validate_geometry
+from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
 
 
 def page_heading(layout, title, back):
@@ -28,6 +29,7 @@ def page_heading(layout, title, back):
 
 class ProjectPage(QWidget):
     chosen = Signal(object)
+    saved = Signal(object)
     back = Signal()
 
     def __init__(self, session):
@@ -35,7 +37,7 @@ class ProjectPage(QWidget):
         self.session = session
         self.current = None
         layout = QVBoxLayout(self)
-        page_heading(layout, "PROJETOS LED · SOMENTE LEITURA", self.back.emit)
+        page_heading(layout, "PROJETOS LED", self.back.emit)
         self.selector = QComboBox()
         self.selector.currentTextChanged.connect(self._load)
         layout.addWidget(self.selector)
@@ -48,8 +50,39 @@ class ProjectPage(QWidget):
         self.confirm.setObjectName("primaryAction")
         self.confirm.clicked.connect(self._choose)
         layout.addWidget(self.confirm)
+        self.save_name = QLineEdit()
+        self.save_name.setPlaceholderText("Nome de um novo projeto")
+        layout.addWidget(self.save_name)
+        row = QHBoxLayout()
+        save = QPushButton("Salvar rascunho no projeto atual")
+        save.clicked.connect(lambda: self._save(False))
+        row.addWidget(save)
+        save_as = QPushButton("Salvar como novo projeto")
+        save_as.clicked.connect(lambda: self._save(True))
+        row.addWidget(save_as)
+        layout.addLayout(row)
+        self.save_status = QLabel("")
+        self.save_status.setWordWrap(True)
+        layout.addWidget(self.save_status)
+
+    def _save(self, new):
+        name = self.save_name.text() if new else self.session.draft.name
+        if not name.strip():
+            self.save_status.setText("Informe um nome ou carregue um projeto existente.")
+            return
+        if QMessageBox.question(self, "Salvar projeto", f"Gravar as ROIs do rascunho em {name}?") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            draft = self.session.save_project(name, new=new)
+        except Exception as exc:
+            self.save_status.setText(str(exc))
+            return
+        self.save_status.setText("Projeto salvo.")
+        self.saved.emit(draft)
 
     def refresh(self):
+        self.save_status.setText(f"Rascunho atual: {self.session.draft.name or 'sem nome'} · {len(self.session.draft.rois)} ROIs")
+        self.save_name.clear()
         self.selector.blockSignals(True)
         self.selector.clear()
         try:
@@ -71,7 +104,7 @@ class ProjectPage(QWidget):
         self.refs.clear()
         self.confirm.setEnabled(False)
         if not name:
-            self.info.setText("Nenhum projeto LED cadastrado. A criação definitiva será migrada na próxima parte.")
+            self.info.setText("Nenhum projeto LED cadastrado. Desenhe ROIs e use Salvar como novo projeto.")
             return
         try:
             draft = self.session.read_project(name)
@@ -118,6 +151,11 @@ class RoiCanvas(QGraphicsView):
         self.scene().setSceneRect(self._image.boundingRect())
         self._fit()
 
+    def clear_image(self):
+        self.scene().clear()
+        self._image = None
+        self._overlays.clear()
+
     def _fit(self):
         if self._image is not None:
             self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -134,7 +172,7 @@ class RoiCanvas(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
-    def show_rois(self, rois, selected=-1):
+    def show_rois(self, rois, selected=-1, draft_points=()):
         for item in self._overlays:
             self.scene().removeItem(item)
         self._overlays.clear()
@@ -154,6 +192,12 @@ class RoiCanvas(QGraphicsView):
             label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
             label.setPos(roi.centro_x, roi.centro_y)
             self._overlays.extend((item, label))
+        pen = QPen(QColor("#f5c518"), 2)
+        pen.setCosmetic(True)
+        for x, y in draft_points:
+            self._overlays.append(self.scene().addEllipse(x - 2, y - 2, 4, 4, pen))
+        for a, b in zip(draft_points, draft_points[1:]):
+            self._overlays.append(self.scene().addLine(*a, *b, pen))
 
 
 class RoiPage(QWidget):
@@ -164,6 +208,7 @@ class RoiPage(QWidget):
         super().__init__()
         self.rois = []
         self.resolution = None
+        self.points = []
         layout = QVBoxLayout(self)
         page_heading(layout, "SELECIONAR LEDs · RASCUNHO DE SESSÃO", self.back.emit)
         row = QHBoxLayout()
@@ -174,7 +219,8 @@ class RoiPage(QWidget):
         panel.setObjectName("toolbarCard")
         controls = QVBoxLayout(panel)
         self.mode = QComboBox()
-        self.mode.addItems(["Adicionar círculo", "Adicionar segmento", "Mover ROI selecionada"])
+        self.mode.addItems(["Adicionar círculo", "Adicionar segmento", "Mover ROI selecionada", "Segmento livre (vértices)"])
+        self.mode.currentIndexChanged.connect(self._cancel_points)
         controls.addWidget(self.mode)
         form = QFormLayout()
         self.radius = self._spin(2, 500, 15)
@@ -186,6 +232,12 @@ class RoiPage(QWidget):
         form.addRow("Altura (px)", self.height)
         form.addRow("Ângulo (°)", self.angle)
         controls.addLayout(form)
+        polygon = QPushButton("Fechar segmento livre")
+        polygon.clicked.connect(self._finish_points)
+        controls.addWidget(polygon)
+        undo = QPushButton("Cancelar vértices")
+        undo.clicked.connect(self._cancel_points)
+        controls.addWidget(undo)
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self._select)
         controls.addWidget(self.list, 1)
@@ -199,7 +251,11 @@ class RoiPage(QWidget):
         self.status = QLabel("Clique na imagem para adicionar ou mover uma ROI. Nenhuma alteração será salva no projeto.")
         self.status.setWordWrap(True)
         controls.addWidget(self.status)
-        row.addWidget(panel, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+        scroll.setMinimumWidth(240)
+        row.addWidget(scroll, 1)
         layout.addLayout(row, 1)
 
     @staticmethod
@@ -211,6 +267,7 @@ class RoiPage(QWidget):
 
     def start(self, image, resolution, rois):
         self.resolution = resolution
+        self.points.clear()
         self.rois = [LedSelection.from_dict(roi.to_dict()) for roi in rois]
         self.canvas.set_image(image)
         self.status.setText("Clique na imagem. Alterações apenas em memória.")
@@ -223,10 +280,10 @@ class RoiPage(QWidget):
             self.list.addItem(f"{roi.id} · {roi.tipo_roi} · ({roi.centro_x}, {roi.centro_y})")
         self.list.setCurrentRow(selected)
         self.list.blockSignals(False)
-        self.canvas.show_rois(self.rois, selected)
+        self.canvas.show_rois(self.rois, selected, self.points)
 
     def _select(self, row):
-        self.canvas.show_rois(self.rois, row)
+        self.canvas.show_rois(self.rois, row, self.points)
 
     def _next_id(self):
         ids = {roi.id for roi in self.rois}
@@ -240,6 +297,11 @@ class RoiPage(QWidget):
             return
         mode = self.mode.currentIndex()
         selected = self.list.currentRow()
+        if mode == 3:
+            self.points.append((x, y))
+            self.canvas.show_rois(self.rois, selected, self.points)
+            self.status.setText(f"{len(self.points)} vértices. Feche o segmento para concluir.")
+            return
         if mode == 2:
             if selected < 0:
                 self.status.setText("Selecione uma ROI na lista.")
@@ -264,6 +326,25 @@ class RoiPage(QWidget):
             selected = len(self.rois) - 1
         self._refresh(selected)
 
+    def _cancel_points(self, *_):
+        self.points.clear()
+        if hasattr(self, "list"):
+            self.canvas.show_rois(self.rois, self.list.currentRow())
+
+    def _finish_points(self):
+        if self.resolution is None:
+            return
+        try:
+            roi = criar_segmento_livre_por_pontos(self.points, self._next_id())
+            if not roi_dentro_imagem(roi, *self.resolution):
+                raise ValueError("Segmento fora da imagem.")
+        except (ValueError, TypeError) as exc:
+            self.status.setText(str(exc))
+            return
+        self.points.clear()
+        self.rois.append(roi)
+        self._refresh(len(self.rois) - 1)
+
     def _remove(self):
         index = self.list.currentRow()
         if index >= 0:
@@ -271,6 +352,9 @@ class RoiPage(QWidget):
             self._refresh(min(index, len(self.rois) - 1))
 
     def _apply(self):
+        if self.points:
+            self.status.setText("Feche ou cancele o segmento livre antes de aplicar.")
+            return
         try:
             validate_geometry(self.rois, self.resolution)
         except ValueError as exc:

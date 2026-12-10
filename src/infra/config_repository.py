@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from config import (
@@ -46,6 +48,35 @@ class ConfigRepository:
             return dados if isinstance(dados, dict) else {}
         except Exception:
             return {}
+
+    def carregar_configuracao_estrita(self) -> dict:
+        """Leitura de engenharia: arquivo inválido nunca vira {}."""
+        if not self.config_file.exists():
+            return {}
+        with open(self.config_file, "r", encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if not isinstance(dados, dict):
+            raise ValueError("Configuração inválida: esperado objeto JSON.")
+        return dados
+
+    def escrever_configuracao_atomica(self, configuracao: dict) -> dict:
+        """Publica JSON completo sem truncar o arquivo em caso de falha."""
+        self.config_file.parent.mkdir(parents=True, exist_ok=True)
+        temporario = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.config_file.parent,
+                prefix=".odin-config-", suffix=".tmp", delete=False,
+            ) as destino:
+                temporario = Path(destino.name)
+                json.dump(configuracao, destino, indent=4, ensure_ascii=False)
+                destino.flush()
+                os.fsync(destino.fileno())
+            os.replace(temporario, self.config_file)
+        finally:
+            if temporario is not None and temporario.exists():
+                temporario.unlink()
+        return configuracao
 
     @staticmethod
     def _limitar_float(
@@ -298,17 +329,7 @@ class ConfigRepository:
         if raio_atual_px is not None:
             configuracao["default_radius_px"] = int(raio_atual_px)
 
-        self.config_file.parent.mkdir(parents=True, exist_ok=True)
-
-        with open(self.config_file, "w", encoding="utf-8") as arquivo:
-            json.dump(
-                configuracao,
-                arquivo,
-                indent=4,
-                ensure_ascii=False,
-            )
-
-        return configuracao
+        return self.escrever_configuracao_atomica(configuracao)
 
     def salvar_referencias(
         self,
