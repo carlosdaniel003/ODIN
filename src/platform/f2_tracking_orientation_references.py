@@ -293,18 +293,22 @@ def _matriz_nominal(controller, projeto: str, slot: str) -> np.ndarray | None:
     if not shape:
         return None
     try:
-        points = np.asarray(pontos_segmento(shape[0]), dtype=np.float32).reshape(-1, 2)
-        if len(points) < 3:
-            return None
-        center = np.mean(points, axis=0)
-        angle = float(F2_ORIENTATION_ANGLE[slot])
-        return cv2.getRotationMatrix2D(
-            (float(center[0]), float(center[1])),
-            angle,
-            1.0,
-        ).astype(np.float32)
+        return matriz_nominal_contorno_f2(shape[0], slot)
     except Exception:
         return None
+
+
+def matriz_nominal_contorno_f2(roi, slot: str) -> np.ndarray:
+    """Transformação nominal compartilhada pelo editor Tk e Qt."""
+    points = np.asarray(pontos_segmento(roi), dtype=np.float32).reshape(-1, 2)
+    if len(points) < 3 or not np.all(np.isfinite(points)):
+        raise ValueError("Contorno de placa inválido.")
+    center = np.mean(points, axis=0)
+    return cv2.getRotationMatrix2D(
+        (float(center[0]), float(center[1])),
+        float(F2_ORIENTATION_ANGLE[slot]),
+        1.0,
+    ).astype(np.float32)
 
 
 def _save_orientation_image(controller, slot: str, image, window) -> bool:

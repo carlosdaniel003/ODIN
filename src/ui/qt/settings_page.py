@@ -3,16 +3,22 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
     QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
-from config import CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX
+from config import (
+    CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX,
+    CAMERA_PAN_MIN, CAMERA_PAN_MAX, CAMERA_TILT_MIN, CAMERA_TILT_MAX,
+    CAMERA_IMAGE_CONTROL_MIN, CAMERA_IMAGE_CONTROL_MAX,
+)
+from src.platform.camera_advanced_config import _CONTROLES_AVANCADOS
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
 
 
 class SettingsPage(QWidget):
     back = Signal()
     changed = Signal()
+    calibration = Signal()
 
     def __init__(self, session):
         super().__init__()
@@ -69,6 +75,35 @@ class SettingsPage(QWidget):
         fields.addRow("Formato", self.format)
         fields.addRow("Rotação", self.rotation)
         form.addLayout(fields)
+        self.advanced = {}
+        self.auto_controls = {}
+        names = {
+            "pan": "Pan", "tilt": "Tilt", "contrast": "Contraste",
+            "sharpness": "Nitidez", "saturation": "Saturação",
+            "exposure": "Exposição", "gain": "Ganho", "focus": "Foco",
+            "white_balance": "Balanço de branco", "brightness": "Brilho",
+            "gamma": "Gamma", "zoom": "Zoom UVC",
+        }
+        basic = (
+            ("pan", CAMERA_PAN_MIN, CAMERA_PAN_MAX),
+            ("tilt", CAMERA_TILT_MIN, CAMERA_TILT_MAX),
+            *[(key, CAMERA_IMAGE_CONTROL_MIN, CAMERA_IMAGE_CONTROL_MAX)
+              for key in ("contrast", "sharpness", "saturation")],
+        )
+        for key, low, high in (*basic, *_CONTROLES_AVANCADOS):
+            row_control = QHBoxLayout()
+            enabled = QCheckBox(names[key])
+            value = QDoubleSpinBox()
+            value.setRange(low, high)
+            value.setDecimals(2)
+            row_control.addWidget(enabled, 1)
+            row_control.addWidget(value)
+            form.addLayout(row_control)
+            self.advanced[key] = (enabled, value)
+            if key in ("exposure", "focus", "white_balance"):
+                auto = QCheckBox(names[key] + " automática" if key != "focus" else "Foco automático")
+                form.addWidget(auto)
+                self.auto_controls[key] = auto
         self.save_camera = QPushButton("Salvar configuração de câmera")
         self.save_camera.clicked.connect(self._save_camera)
         form.addWidget(self.save_camera)
@@ -81,6 +116,9 @@ class SettingsPage(QWidget):
         scroll.setMinimumWidth(285)
         row.addWidget(scroll, 1)
         layout.addLayout(row, 1)
+        f2 = QPushButton("Calibração F2 · presença, contorno e orientações")
+        f2.clicked.connect(self.calibration.emit)
+        layout.addWidget(f2)
 
     def start(self, frame, image, camera_idle):
         self.session.refresh_references()
@@ -99,6 +137,16 @@ class SettingsPage(QWidget):
         self.fps.setValue(settings["fps"])
         self.format.setCurrentText(settings["format"])
         self.rotation.setCurrentIndex(self.rotation.findData(settings["rotation"]))
+        for key, (enabled, value) in self.advanced.items():
+            enabled.setChecked(settings[key + "_enabled"])
+            value.setValue(settings[key])
+            enabled.setEnabled(camera_idle)
+            value.setEnabled(camera_idle)
+        for key, checkbox in self.auto_controls.items():
+            checkbox.setChecked(settings[key + "_auto"])
+            checkbox.setEnabled(camera_idle)
+        for widget in (self.fps, self.format, self.rotation):
+            widget.setEnabled(camera_idle)
         self.save_camera.setEnabled(camera_idle)
         self.status.setText("Snapshot fixo. Confirme o estado físico do LED. Pare a câmera para alterar parâmetros.")
         self.refresh()
@@ -161,12 +209,18 @@ class SettingsPage(QWidget):
         if QMessageBox.question(self, "Configuração da câmera", "Aplicar na próxima conexão? Alterar rotação pode exigir nova calibração de projetos existentes.") != QMessageBox.StandardButton.Yes:
             return
         try:
-            self.session.save_camera_settings({
+            updates = {
                 "fps": self.fps.value(),
                 "fps_mode": "manual" if self.fps.value() else "auto",
                 "format": self.format.currentText(),
                 "rotation": self.rotation.currentData(),
-            })
+            }
+            for key, (enabled, value) in self.advanced.items():
+                updates[key + "_enabled"] = enabled.isChecked()
+                updates[key] = value.value()
+            for key, checkbox in self.auto_controls.items():
+                updates[key + "_auto"] = checkbox.isChecked()
+            self.session.save_camera_settings(updates)
             self.status.setText("Configuração salva para próxima conexão; o serviço pode limitar a negociação.")
             self.changed.emit()
         except Exception as exc:

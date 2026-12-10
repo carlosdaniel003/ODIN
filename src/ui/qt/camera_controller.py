@@ -19,7 +19,9 @@ from src.platform.camera_selection import (
     CAMERA_SELECTOR_RELEASE_GRACE_MS, criar_classe_camera_indice_estrito,
 )
 from src.platform.desktop_settings import FRAME_INTERVAL_MS
-from src.platform.live_fixed_full_hd_camera_service import LiveFixedFullHdCameraService
+from src.platform.live_fixed_full_hd_camera_service import (
+    LiveFixedFullHdCameraService, LINUX_CAMERA_START_RESOLUTION,
+)
 from src.platform.responsive_camera_selection import executar_busca_camera_em_background
 from src.platform.windows_camera_handoff import (
     _instalar_preferencia_backend_na_classe, espera_assentamento_preview_windows,
@@ -58,6 +60,7 @@ class CameraController(QObject):
         self.state = "idle"
         self.service = None
         self.index = None
+        self.master_resolution = None
         self.candidates = {}
         self._pending = None
         self._deadline = None
@@ -94,8 +97,17 @@ class CameraController(QObject):
             self._last_status = text
             self.status_changed.emit(text)
 
+    def set_master_resolution(self, resolution):
+        if self.state != "idle":
+            raise RuntimeError("Pare a câmera antes de trocar a resolução mestre.")
+        self.master_resolution = tuple(resolution) if resolution is not None else None
+
     def discover(self):
         if self.state != "idle":
+            return
+        if (sys.platform.startswith("linux") and self.master_resolution is not None
+                and self.master_resolution != LINUX_CAMERA_START_RESOLUTION):
+            self._status("O perfil industrial Linux exige projeto de 640 × 480. Selecione outro projeto.")
             return
         self.candidates.clear()
         self._last_previews.clear()
@@ -224,6 +236,8 @@ class CameraController(QObject):
         try:
             self.service = self.factory(index, backend, resolution)
             self.index = index
+            if self.master_resolution is not None:
+                self.service.definir_resolucao_travada(*self.master_resolution)
             # iniciar() do serviço threaded apenas inicia seu worker.
             self.service.iniciar()
         except Exception as exc:

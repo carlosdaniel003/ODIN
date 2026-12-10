@@ -56,9 +56,27 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
   perfil real do serviço continua responsável pela negociação.
 - JSON publicado atomicamente nas rotas usadas pelo Qt, leitura estrita antes
   de gravar. Não executar Qt e Tk simultaneamente sobre o mesmo arquivo.
-- Ainda faltam editores F2 especializados (presença, contorno, orientação),
-  zoom/arraste avançados, gerenciamento completo de nomes/ordem e aplicação
-  integral da resolução mestre na câmera. Não há autoridade produtiva.
+### Continuação da etapa 3B — calibração e resolução mestre
+
+- Resolução mestre travada no serviço canônico antes de iniciar a captura;
+  a troca de projeto exige parar a câmera. No Linux preserva-se o perfil
+  industrial de 640x480; projetos incompatíveis podem ser editados offline.
+- Página interna de calibração: presença (placa acesa/apagada, suporte vazio),
+  foto por snapshot ou arquivo, desenho do contorno canônico único, fotos reais
+  90/180/270 graus, ajuste afim e pontos locais do contorno.
+- Referências angulares novas são pendentes até confirmação explícita. Uma
+  alteração de contorno invalida o carimbo da calibração angular anterior.
+  Os contratos de persistência e transformações F2 são reutilizados.
+- Zoom com roda, arraste com botão central e identificação de vértices.
+- Reordenar projetos e renomear projetos simples. Renomeação de projetos com
+  calibração/preview legado e exclusão definitiva continuam no runtime Tk,
+  para preservar arquivos e metadados. A geometria de projetos calibrados
+  continua protegida da sobrescrita pelo editor comum.
+- Controles básicos e avançados de câmera usam o normalizador estendido já
+  existente e são persistidos com a câmera parada. A aplicação ao hardware
+  ocorre na próxima conexão; ajustes ao vivo e readback individual ainda
+  permanecem no runtime Tk. Sem autoridade produtiva, sem nova thread ou timer.
+- Testes automatizados de roundtrip e handoff não substituem validação física.
 
 ## Próximas etapas — dependem de OK
 

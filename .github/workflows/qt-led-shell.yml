@@ -11,6 +11,7 @@ on:
       - 'src/infra/config_repository.py'
       - 'src/platform/reference_capture.py'
       - 'src/platform/freeform_segment_roi.py'
+      - 'src/platform/f2_*.py'
       - 'requirements-qt.txt'
       - 'tests/test_qt_led_*.py'
       - 'src/platform/*camera*.py'

@@ -17,6 +17,7 @@ from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
 from src.ui.qt.engineering_pages import ProjectPage, RoiPage
 from src.ui.qt.settings_page import SettingsPage
+from src.ui.qt.f2_calibration_page import F2CalibrationPage
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -216,6 +217,10 @@ class MainWindow(QMainWindow):
         self.settings_page.back.connect(self._back_to_dashboard)
         self.settings_page.changed.connect(self._reset_verdict)
         self.pages.addWidget(self.settings_page)
+        self.calibration_page = F2CalibrationPage(self.engineering, qimage_from_bgr)
+        self.calibration_page.back.connect(self.open_settings)
+        self.settings_page.calibration.connect(self.open_calibration)
+        self.pages.addWidget(self.calibration_page)
         self._sync_engineering_actions()
         self.camera.state_changed.connect(self._camera_state)
         self.camera.status_changed.connect(self._camera_status)
@@ -226,13 +231,17 @@ class MainWindow(QMainWindow):
     def _sync_engineering_actions(self):
         available = self._job is None and self.camera.state in ("idle", "live")
         self.buttons[2].setEnabled(available and self._frame is not None)
-        self.buttons[3].setEnabled(available)
+        self.buttons[3].setEnabled(available and self.camera.state == "idle")
         self.buttons[4].setEnabled(available)
         self.buttons[6].setEnabled(available and self._frame is not None and bool(self.engineering.draft.rois))
         draft = self.engineering.draft
         label = f"Projeto: {draft.name or 'não selecionado'} · {len(draft.rois)} ROIs"
         if self.project_label.text() != label:
             self.project_label.setText(label)
+        size = draft.resolution
+        master = f"Resolução mestre: {size[0]} × {size[1]}" if size else "Resolução mestre: —"
+        if self.master_label.text() != master:
+            self.master_label.setText(master)
 
     def _back_to_dashboard(self):
         self.pages.setCurrentWidget(self.dashboard)
@@ -241,17 +250,19 @@ class MainWindow(QMainWindow):
         self._sync_engineering_actions()
 
     def open_projects(self):
-        if self._job is None and self.camera.state in ("idle", "live"):
+        if self._job is None and self.camera.state == "idle":
             self.project_page.refresh()
             self.pages.setCurrentWidget(self.project_page)
 
     def _project_chosen(self, draft):
         self.engineering.use_project(draft)
+        self.camera.set_master_resolution(draft.resolution)
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} carregado em memória: {len(draft.rois)} ROIs.")
         self._back_to_dashboard()
 
     def _project_saved(self, draft):
+        self.camera.set_master_resolution(draft.resolution)
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} salvo: {len(draft.rois)} ROIs.")
         self._back_to_dashboard()
@@ -272,6 +283,14 @@ class MainWindow(QMainWindow):
             self.status.setText(str(exc))
             return
         self.pages.setCurrentWidget(self.settings_page)
+
+    def open_calibration(self):
+        try:
+            self.calibration_page.start(self._frame)
+        except Exception as exc:
+            self.settings_page.status.setText(str(exc))
+            return
+        self.pages.setCurrentWidget(self.calibration_page)
 
     def open_roi_editor(self):
         if self._job is not None or self._frame is None:
@@ -409,6 +428,7 @@ class MainWindow(QMainWindow):
             self.camera_cards_layout.removeWidget(card)
             card.deleteLater()
         self._camera_cards.clear()
+        self.camera.set_master_resolution(self.engineering.draft.resolution)
         self.camera.discover()
 
     def _camera_candidate(self, index, backend, resolution):
@@ -584,6 +604,9 @@ class MainWindow(QMainWindow):
         self.project_label.setWordWrap(True)
         self.project_label.setObjectName("expertsNetwork")
         layout.addWidget(self.project_label)
+        self.master_label = QLabel("Resolução mestre: —")
+        self.master_label.setWordWrap(True)
+        layout.addWidget(self.master_label)
         self.verdict = QLabel("SEM ANÁLISE")
         self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.verdict.setStyleSheet(verdict_style("NA"))

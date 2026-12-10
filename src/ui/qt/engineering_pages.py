@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QInputDialog,
 )
 
 from src.core.roi_geometry import pontos_segmento, roi_dentro_imagem
@@ -50,6 +50,14 @@ class ProjectPage(QWidget):
         self.confirm.setObjectName("primaryAction")
         self.confirm.clicked.connect(self._choose)
         layout.addWidget(self.confirm)
+        management = QHBoxLayout()
+        for label, callback in (("Renomear", self._rename),
+                                ("Subir", lambda: self._move(-1)),
+                                ("Descer", lambda: self._move(1))):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, fn=callback: fn())
+            management.addWidget(button)
+        layout.addLayout(management)
         self.save_name = QLineEdit()
         self.save_name.setPlaceholderText("Nome de um novo projeto")
         layout.addWidget(self.save_name)
@@ -64,6 +72,34 @@ class ProjectPage(QWidget):
         self.save_status = QLabel("")
         self.save_status.setWordWrap(True)
         layout.addWidget(self.save_status)
+
+    def _rename(self):
+        old = self.selector.currentText()
+        if not old:
+            return
+        name, ok = QInputDialog.getText(self, "Renomear projeto", "Novo nome:", text=old)
+        if not ok:
+            return
+        try:
+            new = self.session.rename_project(old, name)
+        except Exception as exc:
+            self.save_status.setText(str(exc))
+            return
+        self.refresh()
+        self.selector.setCurrentText(new)
+        self.save_status.setText("Projeto renomeado.")
+
+    def _move(self, delta):
+        name = self.selector.currentText()
+        if not name:
+            return
+        try:
+            self.session.move_project(name, delta)
+        except Exception as exc:
+            self.save_status.setText(str(exc))
+            return
+        self.refresh()
+        self.selector.setCurrentText(name)
 
     def _save(self, new):
         name = self.save_name.text() if new else self.session.draft.name
@@ -139,8 +175,10 @@ class RoiCanvas(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self.setMinimumSize(200, 180)
         self.setBackgroundBrush(QColor("#02070c"))
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self._zoom = 1.0
+        self._pan_start = None
         self._image = None
         self._overlays = []
 
@@ -149,22 +187,67 @@ class RoiCanvas(QGraphicsView):
         self._overlays.clear()
         self._image = self.scene().addPixmap(QPixmap.fromImage(image))
         self.scene().setSceneRect(self._image.boundingRect())
-        self._fit()
+        self.reset_zoom()
 
     def clear_image(self):
         self.scene().clear()
         self._image = None
         self._overlays.clear()
 
+    def reset_zoom(self):
+        self._zoom = 1.0
+        self._fit()
+
     def _fit(self):
         if self._image is not None:
             self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            if self._zoom > 1:
+                self.scale(self._zoom, self._zoom)
+
+    def wheelEvent(self, event):  # noqa: N802
+        if self._image is None:
+            return super().wheelEvent(event)
+        position = event.position().toPoint()
+        anchor = self.mapToScene(position)
+        target = min(8.0, max(1.0, self._zoom * (1.2 if event.angleDelta().y() > 0 else 1 / 1.2)))
+        if target != self._zoom:
+            factor = target / self._zoom
+            self._zoom = target
+            self.scale(factor, factor)
+            delta = self.mapFromScene(anchor) - position
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + delta.y())
+        event.accept()
+
+    def mouseMoveEvent(self, event):  # noqa: N802
+        if self._pan_start is not None:
+            point = event.position().toPoint()
+            delta = point - self._pan_start
+            self._pan_start = point
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.MiddleButton and self._pan_start is not None:
+            self._pan_start = None
+            self.unsetCursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
         self._fit()
 
     def mousePressEvent(self, event):  # noqa: N802
+        if self._image is not None and event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_start = event.position().toPoint()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
         if self._image is not None and event.button() == Qt.MouseButton.LeftButton:
             point = self.mapToScene(event.position().toPoint())
             if self.scene().sceneRect().contains(point):
@@ -172,7 +255,7 @@ class RoiCanvas(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
-    def show_rois(self, rois, selected=-1, draft_points=()):
+    def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1):
         for item in self._overlays:
             self.scene().removeItem(item)
         self._overlays.clear()
@@ -194,8 +277,14 @@ class RoiCanvas(QGraphicsView):
             self._overlays.extend((item, label))
         pen = QPen(QColor("#f5c518"), 2)
         pen.setCosmetic(True)
-        for x, y in draft_points:
+        for i, (x, y) in enumerate(draft_points):
             self._overlays.append(self.scene().addEllipse(x - 2, y - 2, 4, 4, pen))
+            if number_points:
+                marker = self.scene().addSimpleText(str(i + 1))
+                marker.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+                marker.setBrush(QBrush(QColor("#ffffff" if i == selected_vertex else "#f5c518")))
+                marker.setPos(float(x), float(y))
+                self._overlays.append(marker)
         for a, b in zip(draft_points, draft_points[1:]):
             self._overlays.append(self.scene().addLine(*a, *b, pen))
 
@@ -270,7 +359,7 @@ class RoiPage(QWidget):
         self.points.clear()
         self.rois = [LedSelection.from_dict(roi.to_dict()) for roi in rois]
         self.canvas.set_image(image)
-        self.status.setText("Clique na imagem. Alterações apenas em memória.")
+        self.status.setText("Clique para editar. Roda: zoom; botão central: arrastar. Alterações apenas em memória.")
         self._refresh()
 
     def _refresh(self, selected=-1):

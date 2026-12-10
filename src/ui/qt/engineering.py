@@ -18,6 +18,7 @@ from src.core.visual_renderer import criar_pacote_renderizacoes_visuais
 from src.infra.config_repository import ConfigRepository
 from src.models.led_selection import LedSelection
 from src.platform.led_project_repository import instalar_repositorio_projetos_led, normalizar_nome_projeto_led
+from src.platform.camera_advanced_config import instalar_normalizacao_config_repository
 from src.platform.reference_project_sets import agregar_features_referencias
 from src.platform.reference_capture import recortar_referencia_roi
 from src.platform.reference_project_store import (
@@ -63,6 +64,7 @@ class ProjectDraft:
 class EngineeringSession:
     def __init__(self, repository=None):
         instalar_repositorio_projetos_led()
+        instalar_normalizacao_config_repository()
         self.repository = repository if repository is not None else ConfigRepository()
         self.draft = ProjectDraft("", None, [], {})
         self._loaded_geometry = None
@@ -129,6 +131,37 @@ class EngineeringSession:
                                          projeto=name, sincronizar_referencias=True)
         self.use_project(self.read_project(name))
         return self.draft
+
+    def move_project(self, name, delta):
+        self._strict_config()
+        names = self.projects()
+        if name not in names:
+            raise ValueError("Projeto não encontrado.")
+        old = names.index(name)
+        new = old + int(delta)
+        if 0 <= new < len(names):
+            names[old], names[new] = names[new], names[old]
+            if not self.repository.reordenar_projetos_led(names):
+                raise ValueError("Não foi possível reordenar os projetos.")
+
+    def rename_project(self, old, name):
+        name = normalizar_nome_projeto_led(name)
+        cfg = self._strict_config()
+        raw = self._raw_project(cfg, old)
+        if not name or not raw:
+            raise ValueError("Nome ou projeto inválido.")
+        if name == old:
+            return name
+        basic = {"name", "fixed_leds", "updated_at", "references", "master_resolution"}
+        if any(value for key, value in raw.items() if key not in basic) or old in cfg.get("led_project_previews", {}):
+            raise ValueError("Projeto com calibração ou preview legado. Renomeie pelo runtime atual.")
+        if self.draft.name == old and self._signature(self.draft) != self._loaded_geometry:
+            raise ValueError("Salve o rascunho antes de renomear.")
+        if not self.repository.renomear_projeto_led(old, name):
+            raise ValueError("Nome em uso ou falha ao renomear.")
+        if self.draft.name == old:
+            self.use_project(self.read_project(name))
+        return name
 
     def capture_reference(self, frame, roi, kind, scope="project", index=None):
         if kind not in TIPOS_REFERENCIA or scope not in ("project", "global"):

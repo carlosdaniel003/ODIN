@@ -122,6 +122,15 @@ class QtPersistenceTests(unittest.TestCase):
         self.assertEqual(180, camera["rotation"])
         self.assertEqual("MJPG", camera["format"])
         self.assertEqual(20, camera["fps"])
+        self.session.save_camera_settings({"exposure_enabled": True, "exposure_auto": False, "exposure": -5})
+        self.session.save_camera_settings({"rotation": 0})
+        advanced = self.session.camera_settings()
+        self.assertTrue(advanced["exposure_enabled"])
+        self.assertFalse(advanced["exposure_auto"])
+        self.assertEqual(-5, advanced["exposure"])
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        self.session.save_project("TESTE", new=True)
+        self.assertEqual(-5, self.session.camera_settings()["exposure"])
 
 
 if __name__ == "__main__":
