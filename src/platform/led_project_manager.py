@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import tkinter as tk
+
+from src.ui.pagina_interna import PaginaInterna
 from tkinter import messagebox, simpledialog
 
 from src.platform.led_project_repository import (
@@ -190,24 +192,7 @@ class LedProjectManagerMixin:
     ) -> str | None:
         resultado = {"nome": None}
         projeto_vazio_criado = {"nome": None}
-        janela = tk.Toplevel(self.root)
-        janela.title("Gerenciar configurações de LEDs")
-        janela.configure(bg="#07111F")
-        janela.transient(self.root)
-        janela.resizable(False, False)
-        janela.grab_set()
-
-        largura = 670
-        altura = 500
-        pos_x = self.root.winfo_rootx() + max(
-            0,
-            (self.root.winfo_width() - largura) // 2,
-        )
-        pos_y = self.root.winfo_rooty() + max(
-            0,
-            (self.root.winfo_height() - altura) // 2,
-        )
-        janela.geometry(f"{largura}x{altura}+{pos_x}+{pos_y}")
+        janela = PaginaInterna(self.root, "Gerenciar configurações de LEDs")
 
         tk.Label(
             janela,
@@ -343,7 +328,7 @@ class LedProjectManagerMixin:
                     "A nova configuração será criada sem máscaras. Ao fechar "
                     "esta janela, a seleção de LEDs será ativada."
                 ),
-                parent=janela,
+                parent=self.root,
             )
             if nome_digitado is None:
                 return
@@ -353,7 +338,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Nome inválido",
                     "Informe um nome para a configuração de LEDs.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -361,7 +346,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Configuração existente",
                     f"Já existe uma configuração chamada {nome}.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -369,7 +354,7 @@ class LedProjectManagerMixin:
                 messagebox.showerror(
                     "Falha ao adicionar",
                     "Não foi possível criar a configuração de LEDs.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -384,13 +369,13 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Seleção necessária",
                     "Selecione a configuração que receberá os LEDs.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
             if self._salvar_leds_no_projeto(
                 nome,
-                parent=janela,
+                parent=self.root,
                 confirmar_substituicao=True,
             ):
                 if projeto_vazio_criado["nome"] == nome:
@@ -403,7 +388,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Seleção necessária",
                     "Selecione uma configuração para renomear.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -411,7 +396,7 @@ class LedProjectManagerMixin:
                 "Renomear configuração",
                 "Informe o novo nome:",
                 initialvalue=atual,
-                parent=janela,
+                parent=self.root,
             )
             if nome_digitado is None:
                 return
@@ -421,7 +406,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Nome inválido",
                     "Informe um nome válido para a configuração.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -430,7 +415,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Configuração existente",
                     f"Já existe uma configuração chamada {novo}.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -441,7 +426,7 @@ class LedProjectManagerMixin:
                 messagebox.showerror(
                     "Falha ao renomear",
                     "Não foi possível renomear a configuração.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -456,7 +441,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Seleção necessária",
                     "Selecione uma configuração para remover.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -472,7 +457,7 @@ class LedProjectManagerMixin:
                     f"Máscaras cadastradas: {quantidade_leds}\n\n"
                     "Essa ação não poderá ser desfeita."
                 ),
-                parent=janela,
+                parent=self.root,
             )
             if not confirmar:
                 return
@@ -482,7 +467,7 @@ class LedProjectManagerMixin:
                 messagebox.showerror(
                     "Falha ao remover",
                     "Não foi possível remover a configuração.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -499,7 +484,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Seleção necessária",
                     "Selecione uma configuração para reorganizar.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -518,7 +503,7 @@ class LedProjectManagerMixin:
                 messagebox.showerror(
                     "Falha ao reorganizar",
                     "Não foi possível salvar a nova ordem.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return
 
@@ -530,7 +515,7 @@ class LedProjectManagerMixin:
                 messagebox.showwarning(
                     "Nenhuma configuração",
                     "Adicione ou selecione uma configuração de LEDs.",
-                    parent=janela,
+                    parent=self.root,
                 )
                 return "break"
             resultado["nome"] = nome
@@ -627,13 +612,13 @@ class LedProjectManagerMixin:
 
         lista.bind("<Double-Button-1>", confirmar)
         lista.bind("<Return>", confirmar)
-        janela.bind("<Escape>", cancelar)
-        janela.protocol("WM_DELETE_WINDOW", cancelar)
+        janela.definir_acao_voltar(cancelar)
         recarregar_lista(
             self.projeto_led_ativo
             if self.projeto_led_ativo in projetos
             else None
         )
+        janela.exibir()
         lista.focus_force()
         self.root.wait_window(janela)
 

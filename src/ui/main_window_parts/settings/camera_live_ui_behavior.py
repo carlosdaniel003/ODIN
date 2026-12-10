@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 from src.ui.main_window_parts.settings.abrir_janela_configuracoes_ao_vivo import (
     abrir_janela_configuracoes_ao_vivo as abrir_janela_base,
 )
@@ -35,7 +37,7 @@ def _nova_janela(root, anteriores):
     novas = [
         widget
         for widget in root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
         and widget not in anteriores
         and widget.winfo_exists()
     ]
@@ -52,7 +54,7 @@ def abrir_janela_configuracoes_sem_saltos(
     anteriores = {
         widget
         for widget in self.root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
     }
 
     abrir_janela_base(

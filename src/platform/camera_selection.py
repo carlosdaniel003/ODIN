@@ -4,6 +4,8 @@ import base64
 import sys
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 import cv2
 
 
@@ -263,27 +265,8 @@ class CameraSelectionMixin:
             except tk.TclError:
                 pass
 
-        janela = tk.Toplevel(self.root)
+        janela = PaginaInterna(self.root, "Selecionar câmera")
         self._camera_selector_window = janela
-        janela.title("Selecionar câmera")
-        janela.configure(bg="#07111F")
-        janela.transient(self.root)
-        janela.resizable(False, False)
-        janela.grab_set()
-
-        largura_janela = 900
-        altura_janela = 390
-        pos_x = self.root.winfo_rootx() + max(
-            0,
-            (self.root.winfo_width() - largura_janela) // 2,
-        )
-        pos_y = self.root.winfo_rooty() + max(
-            0,
-            (self.root.winfo_height() - altura_janela) // 2,
-        )
-        janela.geometry(
-            f"{largura_janela}x{altura_janela}+{pos_x}+{pos_y}"
-        )
 
         tk.Label(
             janela,
@@ -333,8 +316,8 @@ class CameraSelectionMixin:
             cursor="hand2",
         ).pack(side=tk.RIGHT)
 
-        janela.protocol("WM_DELETE_WINDOW", self._fechar_seletor_camera)
-        janela.bind("<Escape>", lambda _event: self._fechar_seletor_camera())
+        janela.definir_acao_voltar(self._fechar_seletor_camera)
+        janela.exibir()
 
         self._camera_selector_captures = {}
         self._camera_selector_cards = {}

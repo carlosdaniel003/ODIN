@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.ui.pagina_interna import pagina_ativa
+
 
 ENTER_REARM_DELAY_MS = 120
 
@@ -88,6 +90,11 @@ class DesktopEnterTriggerMixin:
         self._enter_instantaneo_armado = True
 
     def _evento_enter_pressionado(self, evento=None) -> str:
+        pagina = pagina_ativa(self.root)
+        if pagina is not None:
+            if getattr(evento, "state", 0) & 0x4 and pagina.acao_confirmar is not None:
+                pagina.acao_confirmar()
+            return "break"
         # No Linux, a repetição automática pode gerar pares muito rápidos de
         # KeyRelease/KeyPress. Cancelar o rearme pendente impede que manter a
         # tecla pressionada dispare várias inspeções.
@@ -108,6 +115,8 @@ class DesktopEnterTriggerMixin:
         return "break"
 
     def _evento_enter_liberado(self, _evento=None) -> str:
+        if pagina_ativa(self.root) is not None:
+            return "break"
         self._cancelar_rearme_enter()
         try:
             self._enter_rearme_after_id = self.root.after(

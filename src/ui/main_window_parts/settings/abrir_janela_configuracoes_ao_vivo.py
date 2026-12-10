@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 from config import CAMERA_RESOLUTION_PRESETS, DEFAULT_CAMERA_SETTINGS
 from src.ui.main_window_parts.settings.abrir_janela_configuracoes_interativa import (
     abrir_janela_configuracoes as abrir_janela_configuracoes_interativa,
@@ -348,14 +350,14 @@ def abrir_janela_configuracoes_ao_vivo(
     janelas_antes = {
         widget
         for widget in self.root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
     }
     abrir_janela_configuracoes_interativa(self, *args, **kwargs)
 
     novas_janelas = [
         widget
         for widget in self.root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
         and widget not in janelas_antes
         and widget.winfo_exists()
     ]

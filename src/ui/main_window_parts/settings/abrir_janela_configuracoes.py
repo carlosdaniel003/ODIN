@@ -1,4 +1,6 @@
 import tkinter as tk
+
+from src.ui.pagina_interna import PaginaInterna
 from tkinter import ttk
 
 from config import (
@@ -31,26 +33,7 @@ def abrir_janela_configuracoes(
     camera_conectada: bool = False,
     status_controles_camera: dict | None = None,
 ) -> None:
-    largura_preferida = 820
-    altura_preferida = 860
-
-    janela = tk.Toplevel(self.root)
-    janela.title("Configurações - ODIN")
-    janela.withdraw()
-    janela.overrideredirect(False)
-    janela.resizable(True, True)
-    janela.configure(bg=self.COR_CARD)
-    janela.minsize(680, 620)
-
-    # Quando a janela principal está em fullscreen sem bordas, usar
-    # transient pode fazer o Windows ocultar a moldura da janela filha.
-    try:
-        raiz_sem_bordas = bool(self.root.overrideredirect())
-    except tk.TclError:
-        raiz_sem_bordas = False
-
-    if not raiz_sem_bordas:
-        janela.transient(self.root)
+    janela = PaginaInterna(self.root, "Configurações - ODIN", bg=self.COR_CARD)
 
     def fechar_janela(evento=None) -> str | None:
         try:
@@ -66,49 +49,7 @@ def abrir_janela_configuracoes(
 
         return None
 
-    janela.protocol("WM_DELETE_WINDOW", fechar_janela)
-    janela.bind("<Escape>", fechar_janela)
-    janela.grab_set()
-
-    self.root.update_idletasks()
-
-    largura_root = self.root.winfo_width()
-    altura_root = self.root.winfo_height()
-    posicao_root_x = self.root.winfo_x()
-    posicao_root_y = self.root.winfo_y()
-
-    largura_tela = max(680, janela.winfo_screenwidth())
-    altura_tela = max(620, janela.winfo_screenheight())
-
-    largura_janela = min(
-        largura_preferida,
-        max(680, largura_tela - 80),
-    )
-    altura_janela = min(
-        altura_preferida,
-        max(620, altura_tela - 100),
-    )
-
-    posicao_janela_x = posicao_root_x + int(
-        (largura_root - largura_janela) / 2
-    )
-    posicao_janela_y = posicao_root_y + int(
-        (altura_root - altura_janela) / 2
-    )
-
-    posicao_janela_x = max(
-        10,
-        min(posicao_janela_x, largura_tela - largura_janela - 10),
-    )
-    posicao_janela_y = max(
-        10,
-        min(posicao_janela_y, altura_tela - altura_janela - 50),
-    )
-
-    janela.geometry(
-        f"{largura_janela}x{altura_janela}+"
-        f"{posicao_janela_x}+{posicao_janela_y}"
-    )
+    janela.definir_acao_voltar(fechar_janela)
 
     frame_raiz = tk.Frame(janela, bg=self.COR_CARD)
     frame_raiz.pack(fill=tk.BOTH, expand=True, padx=18, pady=16)
@@ -1188,12 +1129,5 @@ def abrir_janela_configuracoes(
         cursor="hand2",
     ).pack(side=tk.RIGHT)
 
-    janela.bind(
-        "<Control-Return>",
-        lambda _evento: confirmar(),
-    )
-
-    janela.update_idletasks()
-    janela.deiconify()
-    janela.lift()
-    janela.focus_force()
+    janela.acao_confirmar = confirmar
+    janela.exibir()

@@ -4,6 +4,8 @@ import base64
 import hashlib
 import re
 import tkinter as tk
+
+from src.ui.pagina_interna import PaginaInterna
 from pathlib import Path
 
 import cv2
@@ -234,8 +236,6 @@ class LedProjectPreviewMixin:
             return
         janela._odin_preview_projeto_instalado = True
 
-        self._ampliar_janela_para_preview(janela)
-
         frame_acoes = None
         for filho in frame_conteudo.winfo_children():
             if filho is frame_lista:
@@ -377,7 +377,7 @@ class LedProjectPreviewMixin:
 
     def _encontrar_janela_gerenciador_leds(self):
         for filho in self.root.winfo_children():
-            if not isinstance(filho, tk.Toplevel):
+            if not isinstance(filho, PaginaInterna):
                 continue
             try:
                 if filho.title() == "Gerenciar configurações de LEDs":
@@ -399,22 +399,6 @@ class LedProjectPreviewMixin:
             if encontrado is not None:
                 return encontrado
         return None
-
-    def _ampliar_janela_para_preview(self, janela) -> None:
-        largura = 925
-        altura = 500
-        try:
-            pos_x = self.root.winfo_rootx() + max(
-                0,
-                (self.root.winfo_width() - largura) // 2,
-            )
-            pos_y = self.root.winfo_rooty() + max(
-                0,
-                (self.root.winfo_height() - altura) // 2,
-            )
-            janela.geometry(f"{largura}x{altura}+{pos_x}+{pos_y}")
-        except tk.TclError:
-            pass
 
     def _nome_projeto_da_selecao(self, lista) -> str | None:
         try:

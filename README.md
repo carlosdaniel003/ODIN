@@ -18,8 +18,17 @@ A tela principal passa a usar a identificação **ODIN - LED**, sem os botões
 Display F3 e Detectar LEDs Automático. A ação de inspeção F2, o atalho F3 e a
 lógica existente de análise/câmera são preservados. A barra reorganiza os
 controles em duas linhas abaixo de 1200 px; abaixo de 800 px de altura o
-painel usa um perfil compacto. Os fluxos que ainda abrem janelas próprias
-serão migrados separadamente, preservando seus lifecycles.
+painel usa um perfil compacto.
+
+Seleção de câmera, seleção de ROIs, configurações e gerenciamento de
+projetos LED são páginas internas `PaginaInterna`, montadas na raiz Tk
+existente. O cabeçalho Voltar e Esc delegam ao controlador da página, que
+preserva as ações de confirmação/cancelamento e a liberação da câmera.
+A Produção F2 mantém sua tela interna já existente. Enter/F2/F3 não acionam
+a produção enquanto uma página de edição está aberta; Ctrl+Enter confirma
+as configurações. A janela do sistema para selecionar arquivos e os
+diálogos de confirmação continuam nativos. Os editores auxiliares
+especializados não foram migrados nesta etapa.
 
 
 ## Documentação obrigatória para desenvolvimento

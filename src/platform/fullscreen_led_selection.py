@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import tkinter as tk
+
+from src.ui.pagina_interna import PaginaInterna
 from typing import Callable
 
 from src.ui.main_window_parts.image.rotacao_visual_principal import (
@@ -370,9 +372,7 @@ class FullscreenLedSelectionMixin:
         return None
 
     def _criar_interface_selecao_tela_cheia(self):
-        janela = tk.Toplevel(self.root)
-        janela.title("ODIN • Seleção de ROIs")
-        janela.configure(bg="#020617")
+        janela = PaginaInterna(self.root, "Seleção de ROIs", bg="#020617")
 
         barra = tk.Frame(
             janela,
@@ -570,20 +570,6 @@ class FullscreenLedSelectionMixin:
             getattr(self, "resultados_led_atual", []),
         )
 
-    def _ativar_fullscreen_nativo(self) -> None:
-        janela = self._selecao_tela_cheia_window
-        if janela is None:
-            return
-        try:
-            janela.attributes("-fullscreen", True)
-        except Exception:
-            largura = max(800, int(self.root.winfo_screenwidth()))
-            altura = max(600, int(self.root.winfo_screenheight()))
-            try:
-                janela.geometry(f"{largura}x{altura}+0+0")
-            except Exception:
-                pass
-
     def _abrir_selecao_tela_cheia(self) -> None:
         if self._selecao_tela_cheia_esta_aberta():
             return
@@ -595,30 +581,10 @@ class FullscreenLedSelectionMixin:
         self.view.canvas = canvas
         self._ativar_zoom_selecao()
         self._configurar_eventos_canvas_tela_cheia(canvas)
-        try:
-            janela.protocol("WM_DELETE_WINDOW", self._confirmar_selecao_tela_cheia)
-        except Exception:
-            pass
-        try:
-            janela.grab_set()
-        except Exception:
-            pass
-        try:
-            janela.lift()
-            janela.focus_force()
-        except Exception:
-            pass
-        try:
-            janela.after(20, self._ativar_fullscreen_nativo)
-            janela.after(60, self._redesenhar_selecao_no_canvas_atual)
-            janela.after(80, canvas.focus_set)
-        except Exception:
-            self._ativar_fullscreen_nativo()
-            self._redesenhar_selecao_no_canvas_atual()
-            try:
-                canvas.focus_set()
-            except Exception:
-                pass
+        janela.definir_acao_voltar(self._confirmar_selecao_tela_cheia)
+        janela.exibir()
+        janela.after(60, self._redesenhar_selecao_no_canvas_atual)
+        janela.after(80, canvas.focus_set)
 
     def _fechar_interface_selecao_tela_cheia(self) -> None:
         janela = self._selecao_tela_cheia_window

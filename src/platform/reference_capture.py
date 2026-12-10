@@ -6,6 +6,8 @@ import json
 import math
 from pathlib import Path
 import tkinter as tk
+
+from src.ui.pagina_interna import PaginaInterna
 from tkinter import messagebox
 
 import cv2
@@ -256,7 +258,7 @@ class ReferenceCaptureMixin:
             candidatos = [
                 widget
                 for widget in self.root.winfo_children()
-                if isinstance(widget, tk.Toplevel)
+                if isinstance(widget, PaginaInterna)
                 and widget.winfo_exists()
                 and str(widget.title()) == "Configurações - ODIN"
             ]
@@ -626,10 +628,7 @@ class ReferenceCaptureMixin:
         dados = _REFERENCIAS[tipo]
         try:
             janela.title(f"ODIN • {dados['botao']} • Seleção de ROI")
-            janela.protocol(
-                "WM_DELETE_WINDOW",
-                self._cancelar_captura_referencia,
-            )
+            janela.definir_acao_voltar(self._cancelar_captura_referencia)
         except Exception:
             pass
 

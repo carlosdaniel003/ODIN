@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.ui.pagina_interna import executar_fora_de_pagina
+
 from src.platform.analysis_response_metrics import (
     AnalysisResponseMetricsMixin,
 )
@@ -319,7 +321,7 @@ class DesktopProductionApp(
 
         self.root.bind(
             "<F2>",
-            lambda _event: self.abrir_tela_operacao(),
+            lambda _event: executar_fora_de_pagina(self.root, self.abrir_tela_operacao),
             add="+",
         )
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import time
 import tkinter as tk
+
+from src.ui.pagina_interna import executar_fora_de_pagina
 from types import SimpleNamespace
 
 from src.app import (
@@ -97,7 +99,7 @@ class DesktopODINApp(ODINApp):
         self.botao_operacao.lift()
         self.root.bind(
             "<F2>",
-            lambda _event: self.abrir_tela_operacao(),
+            lambda _event: executar_fora_de_pagina(self.root, self.abrir_tela_operacao),
             add="+",
         )
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 from config import (
     CAMERA_BRIGHTNESS_MAX,
     CAMERA_BRIGHTNESS_MIN,
@@ -425,7 +427,7 @@ def abrir_janela_configuracoes(self, *args, **kwargs) -> None:
     janelas_antes = {
         widget
         for widget in self.root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
     }
 
     combobox_original = _MODULO_CONFIGURACOES.ttk.Combobox
@@ -443,7 +445,7 @@ def abrir_janela_configuracoes(self, *args, **kwargs) -> None:
     novas_janelas = [
         widget
         for widget in self.root.winfo_children()
-        if isinstance(widget, tk.Toplevel)
+        if isinstance(widget, PaginaInterna)
         and widget not in janelas_antes
         and widget.winfo_exists()
     ]

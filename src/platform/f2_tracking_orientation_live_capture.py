@@ -134,7 +134,7 @@ class _LiveOrientationCaptureWindow:
             self.window.geometry(f"{sw}x{sh}+0+0")
         except Exception:
             pass
-        self.window.transient(settings_window)
+        self.window.transient(settings_window.winfo_toplevel())
         self.window.protocol("WM_DELETE_WINDOW", self.close)
 
         header = tk.Frame(self.window, bg="#111827")

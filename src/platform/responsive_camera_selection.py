@@ -7,6 +7,8 @@ import threading
 import time
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 import cv2
 
 from src.platform.camera_selection import (
@@ -20,8 +22,6 @@ from src.platform.camera_selection import (
 )
 
 
-SELECTOR_WINDOW_WIDTH = 920
-SELECTOR_WINDOW_HEIGHT = 520
 SELECTOR_LOADING_MS = 320
 SELECTOR_RELEASE_WAIT_MAX_MS = 2200
 # No Windows, dê tempo para selecionar a primeira câmera já comprovada antes
@@ -161,25 +161,8 @@ class ResponsiveCameraSelectionMixin:
             except tk.TclError:
                 pass
 
-        janela = tk.Toplevel(self.root)
+        janela = PaginaInterna(self.root, "Selecionar câmera")
         self._camera_selector_window = janela
-        janela.title("Selecionar câmera")
-        janela.configure(bg="#07111F")
-        janela.transient(self.root)
-        janela.resizable(False, False)
-        janela.grab_set()
-
-        pos_x = self.root.winfo_rootx() + max(
-            0,
-            (self.root.winfo_width() - SELECTOR_WINDOW_WIDTH) // 2,
-        )
-        pos_y = self.root.winfo_rooty() + max(
-            0,
-            (self.root.winfo_height() - SELECTOR_WINDOW_HEIGHT) // 2,
-        )
-        janela.geometry(
-            f"{SELECTOR_WINDOW_WIDTH}x{SELECTOR_WINDOW_HEIGHT}+{pos_x}+{pos_y}"
-        )
 
         tk.Label(
             janela,
@@ -263,8 +246,8 @@ class ResponsiveCameraSelectionMixin:
             cursor="hand2",
         ).pack(side=tk.RIGHT)
 
-        janela.protocol("WM_DELETE_WINDOW", self._fechar_seletor_camera)
-        janela.bind("<Escape>", lambda _event: self._fechar_seletor_camera())
+        janela.definir_acao_voltar(self._fechar_seletor_camera)
+        janela.exibir()
 
         self._camera_selector_cards = {}
         self._camera_selector_captures = {}

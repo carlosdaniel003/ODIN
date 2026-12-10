@@ -31,7 +31,7 @@ class FakeCanvas:
 class FakeWindow:
     def __init__(self):
         self.exists = True
-        self.fullscreen = False
+        self.exibida = False
         self.destroyed = False
         self.protocols = {}
         self.grabbed = False
@@ -40,8 +40,12 @@ class FakeWindow:
     def winfo_exists(self):
         return int(self.exists)
 
-    def protocol(self, name, callback):
-        self.protocols[name] = callback
+    def definir_acao_voltar(self, callback):
+        self.protocols['voltar'] = callback
+
+    def exibir(self):
+        self.exibida = True
+        self.grab_set()
 
     def grab_set(self):
         self.grabbed = True
@@ -53,13 +57,6 @@ class FakeWindow:
         return None
 
     def focus_force(self):
-        return None
-
-    def attributes(self, name, value):
-        if name == "-fullscreen":
-            self.fullscreen = bool(value)
-
-    def geometry(self, _value):
         return None
 
     def after(self, delay, callback):
@@ -254,7 +251,7 @@ class FullscreenLedSelectionTests(unittest.TestCase):
             assinatura_geometria(app.leds_fixos_configurados),
         )
         self.assertIs(app.view.canvas, app.fake_fullscreen_canvas)
-        self.assertTrue(app.fake_window.fullscreen)
+        self.assertTrue(app.fake_window.exibida)
         self.assertGreater(app.view.desenhos, 0)
 
     def test_canvas_tela_cheia_recebe_todos_eventos_do_editor(self):

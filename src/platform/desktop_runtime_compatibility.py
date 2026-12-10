@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 from config import MAX_RADIUS_PX, MIN_RADIUS_PX
 from src.models.led_selection import LedSelection
 
@@ -64,7 +66,7 @@ class DesktopRuntimeCompatibilityMixin:
         # fotografias NG, tanto no desenvolvimento quanto na Produção F2.
         try:
             for janela in self.root.winfo_children():
-                if not isinstance(janela, tk.Toplevel):
+                if not isinstance(janela, PaginaInterna):
                     continue
                 try:
                     if janela.title() != "Configurações - ODIN":
@@ -196,7 +198,7 @@ class DesktopRuntimeCompatibilityMixin:
                 return False
 
             for widget in self.root.winfo_children():
-                if not isinstance(widget, tk.Toplevel):
+                if not isinstance(widget, PaginaInterna):
                     continue
                 try:
                     if widget.title() != "Gerenciar configurações de LEDs":

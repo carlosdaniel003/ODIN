@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 import tkinter as tk
+
+from src.ui.pagina_interna import executar_fora_de_pagina
 import traceback
 from tkinter import messagebox
 
@@ -125,7 +127,7 @@ class DisplayProductionF3Mixin:
 
         self.root.bind(
             "<F3>",
-            lambda _event: self.abrir_tela_producao_display_f3(),
+            lambda _event: executar_fora_de_pagina(self.root, self.abrir_tela_producao_display_f3),
             add="+",
         )
 

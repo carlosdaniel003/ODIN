@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from src.ui.pagina_interna import PaginaInterna
+
 from src.ui.main_window_parts.settings.camera_live_ui_behavior import (
     abrir_janela_configuracoes_sem_saltos,
 )
@@ -52,7 +54,7 @@ def _widgets(widget):
 def _nova_janela(root, anteriores):
     novas = [
         item for item in root.winfo_children()
-        if isinstance(item, tk.Toplevel)
+        if isinstance(item, PaginaInterna)
         and item not in anteriores
         and item.winfo_exists()
     ]
@@ -169,7 +171,7 @@ def abrir_janela_configuracoes_com_status_real(
 ) -> None:
     anteriores = {
         item for item in self.root.winfo_children()
-        if isinstance(item, tk.Toplevel)
+        if isinstance(item, PaginaInterna)
     }
     abrir_janela_configuracoes_sem_saltos(
         self,
