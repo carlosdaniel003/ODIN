@@ -511,7 +511,11 @@ class DesktopODINApp(ODINApp):
             ok_count=self.operacao_ok,
             ng_count=self.operacao_ng,
         )
-        self.root.update_idletasks()
+        flush = getattr(self, "_flush_operacao_ui", None)
+        if callable(flush):
+            flush()
+        else:
+            self.root.update_idletasks()
 
         try:
             frame = self.camera_frame_atual.copy()

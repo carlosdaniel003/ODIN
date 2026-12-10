@@ -107,8 +107,9 @@ def registrar_diagnostico_optico_inspecao_f2(app, frame, result) -> bool:
             ],
         }
 
-        F2_OPTICAL_TRACE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with F2_OPTICAL_TRACE_PATH.open("a", encoding="utf-8") as target:
+        path = Path(getattr(app, "_f2_optical_trace_path", F2_OPTICAL_TRACE_PATH))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as target:
             target.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
         return True
     except Exception:

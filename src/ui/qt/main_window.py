@@ -20,6 +20,9 @@ from src.ui.qt.engineering_pages import ProjectPage, RoiPage
 from src.ui.qt.settings_page import SettingsPage
 from src.ui.qt.f2_calibration_page import F2CalibrationPage
 from src.ui.qt.f2_operation_page import F2OperationPage
+from src.ui.qt.f2_validation import F2FrameJob, ValidationSession
+from src.platform.f2_automatic_analysis import carregar_analise_automatica_f2
+from src.platform.f2_object_tracking import carregar_rastreamento_automatico_f2
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
 
@@ -152,6 +155,10 @@ class MainWindow(QMainWindow):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._job = None
+        self._f2_session = None
+        self._f2_manual_pending = False
+        self._f2_stop_requested = False
+        self._f2_last_frame_id = None
         self._toolbar_columns = 0
         self.camera = CameraController(self._pool, self)
         self._camera_cards = {}
@@ -240,11 +247,21 @@ class MainWindow(QMainWindow):
         self.f2_page = F2OperationPage(ImageCard, qimage_from_bgr)
         self.f2_page.back.connect(self.close_f2)
         self.f2_page.refresh_history.connect(self.load_f2_history)
+        self.f2_page.start_validation.connect(self.start_f2_validation)
+        self.f2_page.stop_validation.connect(self.stop_f2_validation)
+        self.f2_page.inspect.connect(self.request_f2_inspection)
         self.pages.addWidget(self.f2_page)
         self._f2_open_shortcut = QShortcut(QKeySequence("F2"), self.dashboard)
         self._f2_open_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self._f2_open_shortcut.setAutoRepeat(False)
         self._f2_open_shortcut.activated.connect(self.open_f2)
+        self._f2_inspect_shortcuts = []
+        for key in ("Return", "Enter"):
+            shortcut = QShortcut(QKeySequence(key), self.f2_page)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self.request_f2_inspection)
+            self._f2_inspect_shortcuts.append(shortcut)
         self._f2_back_shortcuts = []
         for key in ("F1", "Esc"):
             shortcut = QShortcut(QKeySequence(key), self.f2_page)
@@ -290,6 +307,8 @@ class MainWindow(QMainWindow):
             self.resume_live()
         draft = self.engineering.draft
         self.f2_page.start(draft.name, draft.resolution, len(draft.rois))
+        self.f2_page.automatic.setChecked(carregar_analise_automatica_f2(self.engineering.repository))
+        self.f2_page.tracking.setChecked(carregar_rastreamento_automatico_f2(self.engineering.repository))
         self.pages.setCurrentWidget(self.f2_page)
         self.f2_page.setFocus()
         self.load_f2_history()
@@ -297,12 +316,104 @@ class MainWindow(QMainWindow):
     def close_f2(self):
         if self.pages.currentWidget() is not self.f2_page:
             return
+        if self._f2_session is not None:
+            self.stop_f2_validation()
+            if self._f2_session is not None:
+                return
         self.f2_page.leave()
         self._back_to_dashboard()
 
-    def load_f2_history(self):
-        if self._job is not None or self.pages.currentWidget() is not self.f2_page:
+    def start_f2_validation(self):
+        if self._f2_session is not None or self._job is not None:
             return
+        if self.pages.currentWidget() is not self.f2_page or self.camera.state != "live" or self._frame is None:
+            self.f2_page.show_error("Selecione uma câmera conectada antes da validação.")
+            return
+        try:
+            self.engineering.repository.carregar_configuracao_estrita()
+            draft = self.engineering.draft
+            if not draft.name or draft.resolution is None:
+                raise ValueError("Carregue um projeto salvo com resolução mestre.")
+            saved = self.engineering.read_project(draft.name)
+            if self.engineering._signature(saved) != self.engineering._signature(draft):
+                raise ValueError("Salve as ROIs antes de iniciar a validação F2.")
+            self.engineering.refresh_references()
+            inputs = self.engineering.analysis_inputs(self._frame)
+        except Exception as exc:
+            self.f2_page.show_error(str(exc))
+            return
+        self._f2_session = ValidationSession(self.engineering.repository, draft.name, inputs,
+                                             self.f2_page.automatic.isChecked(), self.f2_page.tracking.isChecked())
+        self._f2_stop_requested = False
+        self._f2_manual_pending = False
+        self._f2_last_frame_id = None
+        self.f2_page.set_validation_active(True)
+        self.f2_page.show_preparing("Aguardando novo frame para iniciar o motor F2.")
+
+    def request_f2_inspection(self):
+        if self._f2_session is not None and not self._f2_stop_requested:
+            # No máximo um pedido pendente; o próximo frame novo será usado.
+            self._f2_manual_pending = True
+            self.f2_page.inspect_button.setEnabled(False)
+
+    def stop_f2_validation(self):
+        if self._f2_session is None:
+            return
+        self._f2_stop_requested = True
+        self._f2_manual_pending = False
+        self.f2_page.inspect_button.setEnabled(False)
+        if isinstance(self._job, F2FrameJob):
+            self.f2_page.set_preview_status("Encerrando após o trabalho em curso…")
+            return
+        self._finish_f2_validation()
+
+    def _finish_f2_validation(self):
+        self._f2_session = None
+        self._f2_stop_requested = False
+        self._f2_manual_pending = False
+        self.f2_page.set_validation_active(False)
+        self.f2_page.set_preview_status("Validação encerrada. Histórico mantido em pasta separada.")
+        self.f2_page._set_status("VALIDAÇÃO ENCERRADA", "Nenhum resultado foi lançado na produção oficial.")
+
+    def _submit_f2_frame(self, snapshot):
+        if self._f2_session is None or self._f2_stop_requested:
+            return
+        if snapshot.estado != "conectada":
+            self.stop_f2_validation()
+            self.f2_page.clear_preview("Câmera desconectada. Reinicie a validação após reconectar.")
+            return
+        if (self._job is not None or self._pool.activeThreadCount()
+                or snapshot.frame is None or snapshot.frame_id == self._f2_last_frame_id):
+            return
+        self._f2_last_frame_id = snapshot.frame_id
+        job = F2FrameJob(self._f2_session, snapshot.frame, snapshot.frame_id, self._f2_manual_pending)
+        self._f2_manual_pending = False
+        job.signals.completed.connect(self._f2_frame_completed)
+        job.signals.failed.connect(self._f2_frame_failed)
+        self._job = job
+        self._pool.start(job)
+
+    @Slot(object)
+    def _f2_frame_completed(self, payload):
+        events, active = payload
+        self._job = None
+        for name, args, kwargs in events:
+            getattr(self.f2_page, name)(*args, **kwargs)
+        if self._f2_stop_requested or not active:
+            self._finish_f2_validation()
+        else:
+            self.f2_page.inspect_button.setEnabled(not self._f2_manual_pending)
+
+    @Slot(str)
+    def _f2_frame_failed(self, message):
+        self._job = None
+        self._finish_f2_validation()
+        self.f2_page.show_error(message)
+
+    def load_f2_history(self):
+        if self._f2_session is not None or self._job is not None or self.pages.currentWidget() is not self.f2_page:
+            return
+        self.f2_page.history_title.setText("HISTÓRICO REAL · ÚLTIMAS INSPEÇÕES REGISTRADAS")
         self.f2_page.history_loading()
         job = _LoadF2History()
         job.signals.loaded.connect(self._f2_history_loaded)
@@ -566,7 +677,10 @@ class MainWindow(QMainWindow):
 
     def _camera_snapshot(self, snapshot):
         if self.pages.currentWidget() is self.f2_page:
-            self.f2_page.update_live_snapshot(snapshot)
+            if self._f2_session is None:
+                self.f2_page.update_live_snapshot(snapshot)
+            else:
+                self._submit_f2_frame(snapshot)
         if self._frozen:
             return
         if snapshot.estado != "conectada":
@@ -767,6 +881,8 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText("Imagem removida da visualização.")
 
     def closeEvent(self, event):  # noqa: N802
+        if self._f2_session is not None:
+            self.stop_f2_validation()
         if self._job is not None:
             self.status.setText("Aguarde a conclusão da operação atual antes de fechar.")
             event.ignore()

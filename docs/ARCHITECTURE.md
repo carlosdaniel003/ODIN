@@ -81,7 +81,7 @@ Não devem compartilhar implicitamente:
 
 A apresentação Qt (PySide6) está em migração incremental na branch
 `display-tracking-on`. A interface Qt possui visualização offline e captura ao vivo pelo serviço
-canônico e análise manual em rascunho pelo OperationEngine; permite gravação explícita de projetos, referências e calibração F2 pelo repositório canônico, mas ainda não possui autoridade produtiva. A página de Produção F2 Qt consome preview e histórico reais em leitura e prepara o contrato de apresentação. O runtime Tk permanece proprietário da inspeção até a migração
+canônico e análise manual em rascunho pelo OperationEngine; permite gravação explícita de projetos, referências e calibração F2 pelo repositório canônico, mas ainda não possui autoridade produtiva. A página de Produção F2 Qt integra o ciclo canônico em sessão de validação com logs segregados, sem autorização de produção. O runtime Tk permanece proprietário da inspeção até a migração
 validada; cada execução seleciona uma única interface. Veja
 [QT_MIGRATION.md](QT_MIGRATION.md).
 

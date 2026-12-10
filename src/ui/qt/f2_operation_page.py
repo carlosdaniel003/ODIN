@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -20,6 +20,9 @@ from src.ui.qt.odin_theme import verdict_style
 class F2OperationPage(QWidget):
     back = Signal()
     refresh_history = Signal()
+    start_validation = Signal()
+    stop_validation = Signal()
+    inspect = Signal()
 
     def __init__(self, image_card, image_converter):
         super().__init__()
@@ -46,10 +49,10 @@ class F2OperationPage(QWidget):
         back.clicked.connect(self.back.emit)
         heading.addWidget(back)
         layout.addLayout(heading)
-        warning = QLabel("VALIDAÇÃO DA INTERFACE · INSPEÇÃO PRODUTIVA DESABILITADA")
-        warning.setObjectName("hint")
-        warning.setWordWrap(True)
-        layout.addWidget(warning)
+        self.warning = QLabel("VALIDAÇÃO DA INTERFACE · INSPEÇÃO PRODUTIVA DESABILITADA")
+        self.warning.setObjectName("hint")
+        self.warning.setWordWrap(True)
+        layout.addWidget(self.warning)
 
         workspace = QGridLayout()
         workspace.setColumnStretch(0, 3)
@@ -94,7 +97,18 @@ class F2OperationPage(QWidget):
         self.led_summary = QLabel()
         self.led_summary.setWordWrap(True)
         details.addWidget(self.led_summary)
-        self.inspect_button = QPushButton("Inspecionar · integração pendente")
+        self.automatic = QCheckBox("Análise automática")
+        self.tracking = QCheckBox("Rastreamento automático")
+        details.addWidget(self.automatic)
+        details.addWidget(self.tracking)
+        self.start_button = QPushButton("Iniciar validação F2")
+        self.start_button.clicked.connect(self.start_validation.emit)
+        details.addWidget(self.start_button)
+        self.stop_button = QPushButton("Encerrar validação")
+        self.stop_button.clicked.connect(self.stop_validation.emit)
+        details.addWidget(self.stop_button)
+        self.inspect_button = QPushButton("Inspecionar (Enter)")
+        self.inspect_button.clicked.connect(self.inspect.emit)
         self.inspect_button.setEnabled(False)
         details.addWidget(self.inspect_button)
         details.addStretch(1)
@@ -105,7 +119,8 @@ class F2OperationPage(QWidget):
         history.setObjectName("toolbarCard")
         history_layout = QVBoxLayout(history)
         row = QHBoxLayout()
-        label = QLabel("HISTÓRICO REAL · ÚLTIMAS INSPEÇÕES REGISTRADAS")
+        self.history_title = QLabel("HISTÓRICO REAL · ÚLTIMAS INSPEÇÕES REGISTRADAS")
+        label = self.history_title
         label.setObjectName("imageHeading")
         label.setWordWrap(True)
         row.addWidget(label, 1)
@@ -150,6 +165,22 @@ class F2OperationPage(QWidget):
         self.history.setRowCount(0)
         self.history_status.setText("Histórico ainda não carregado.")
         self.reload.setEnabled(True)
+        self.set_validation_active(False)
+        self.history_title.setText("HISTÓRICO REAL · ÚLTIMAS INSPEÇÕES REGISTRADAS")
+
+    def set_validation_active(self, active):
+        self.start_button.setEnabled(not active)
+        self.stop_button.setEnabled(active)
+        self.inspect_button.setEnabled(active)
+        self.automatic.setEnabled(not active)
+        self.tracking.setEnabled(not active)
+        self.reload.setEnabled(not active)
+        self.warning.setText("VALIDAÇÃO F2 · RESULTADOS NÃO LIBERADOS PARA PRODUÇÃO" if active else
+                             "VALIDAÇÃO DA INTERFACE · INSPEÇÃO PRODUTIVA DESABILITADA")
+        if active:
+            self.history_title.setText("HISTÓRICO DE VALIDAÇÃO · SEPARADO DA PRODUÇÃO")
+            self.history.setRowCount(0)
+            self.history_status.setText("Aguardando registros da validação.")
 
     def leave(self):
         self.live.set_image(None)
@@ -199,7 +230,7 @@ class F2OperationPage(QWidget):
         self.set_preview_status(f"Câmera ao vivo · {resolution} · {fps} FPS")
 
     def set_live_roi_states(self, states=None, **_kwargs):
-        self._states = dict(states or {})
+        self._states = dict(states or {}) if _kwargs.get("enabled", True) else {}
 
     def set_board_presence_status(self, status, *, enabled=True):
         text, color = F2_BOARD_STATUS_UI.get(status, F2_BOARD_STATUS_UI["unknown"])
@@ -242,7 +273,10 @@ class F2OperationPage(QWidget):
         rendered = renderizar_mascaras_resultado_f2(
             frame, self._result_snapshot_leds, failed_led_ids,
             board_shape=self._result_snapshot_board_shape)
-        self.result_image.set_image(self.convert(rendered))
+        return self.set_rendered_result_frame(rendered)
+
+    def set_rendered_result_frame(self, frame):
+        self.result_image.set_image(self.convert(frame))
         self._result_snapshot_serial += 1
         return True
 
@@ -267,9 +301,9 @@ class F2OperationPage(QWidget):
                       entry.get("status", ""), ", ".join(entry.get("leds_apagados", ())) or "—")
             for column, value in enumerate(values):
                 self.history.setItem(row, column, QTableWidgetItem(str(value)))
-        self.reload.setEnabled(True)
+        self.reload.setEnabled(not self.stop_button.isEnabled())
         self.history_status.setText(f"{len(records)} registros existentes · não são contadores desta sessão.")
 
     def history_error(self, message):
-        self.reload.setEnabled(True)
+        self.reload.setEnabled(not self.stop_button.isEnabled())
         self.history_status.setText("Falha ao consultar histórico: " + str(message))

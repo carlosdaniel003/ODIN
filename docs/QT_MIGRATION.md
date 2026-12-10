@@ -95,11 +95,24 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
   agrupado F2 falha por cinco testes F3. As suítes de handoff Windows e
   isolamento F3 também continuam falhando.
 
-## Próximas etapas — dependem de OK
+## Etapa 4B — ciclo F2 em validação
 
-4B. Extrair o host/scheduler do ciclo canônico F2, integrar manual e automático,
-    presença, tracking, rearme, logs, ENTER e validar com câmera física e
-    comparação de latência. Não habilitar produção antes da paridade.
+- Host reutiliza despacho DesktopODINApp, OperationEngine, mixins automáticos,
+  presença, tracking com referências angulares, ROIs móveis e guarda de pose
+  fresca. O port sem widgets publica eventos para a thread gráfica.
+- Iniciar validação explicitamente com câmera conectada, projeto salvo,
+  referências e resolução compatíveis. Automático exige as três fotos de
+  presença; tracking exige configuração válida. ENTER e botão solicitam inspeção no
+  próximo frame novo; o automático é opt-in, usa a política física existente.
+- Um trabalho em voo no pool existente, sem fila de frames, sem segunda
+  câmera ou timer. O hold do resultado usa o relógio monotônico no tick.
+- Desconexão encerra a validação; não reiniciar automaticamente nem usar
+  rascunhos de geometria. Resultados e diagnóstico em data/logs/qt_f2_validation,
+  nunca no histórico industrial. Fotos NG industriais desabilitadas.
+- Esta integração não equivale a liberação industrial: validar paridade de
+  presença/rearme/tracking, latência e hardware real antes da etapa 5.
+
+## Próxima etapa — depende de OK
 5. Auditar regressão F2/F3, escolher entrada padrão Qt somente com validação
    suficiente, desativar caminhos substituídos e remover resíduos comprovados.
 

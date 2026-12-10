@@ -12,7 +12,8 @@ class ProductionLogMixin:
     """Registra cada resultado sem atrasar a renderização da produção."""
 
     def __init__(self, *args, **kwargs) -> None:
-        self.production_log_repository = ProductionLogRepository()
+        if getattr(self, "production_log_repository", None) is None:
+            self.production_log_repository = ProductionLogRepository()
         self.ultimo_erro_log_producao: str | None = None
         self.ultimo_resultado_operacao = None
         self.ultimo_frame_operacao = None
@@ -158,6 +159,15 @@ class ProductionLogMixin:
                 nome_configuracao=nome_configuracao,
                 momento=momento,
             )
+
+        schedule = getattr(self, "_schedule_production_record", None)
+        if callable(schedule):
+            schedule(lambda: self._gravar_registro_producao(
+                nome_configuracao=nome_configuracao, status=status, total=total,
+                ok_count=ok_count, ng_count=ng_count, leds_apagados=leds_apagados,
+                momento=momento,
+            ))
+            return
 
         try:
             # Timer curto: a interface termina de renderizar antes da escrita.
