@@ -6266,3 +6266,15 @@ No quórum 1, a janela extra de duas capturas D-098 fica inativa para evitar có
 **Aviso na câmera direita:** a janela F3 passa a exibir tarja verde `H1 APROVADO • PRÓXIMO: BLUE` (com os nomes reais) quando e **somente quando** `DisplayCheckSequenceRuntime.EVENT_ADVANCED` for emitido pela entrada oficial `registrar_resultado_check_display_f3`. A tarja vive sobre o Canvas da câmera por 1,7 s e é escondida/cancelada em mudança de resultado terminal e ocultação da janela. Nenhuma alteração na sequência, na captura, no motor de decisão ou nos outros CHECKS. Não cria scheduler periódico nem segundo proprietário visual.
 
 **Critério de validação física:** H1 NG real MASK_017/020 fecha 1/1; H1 30/30 continua OK; H1 OFF/sem LOCK não fecha NG; BLUE NG MASK_024 mantém debounce próprio; avanço H1→BLUE e BLUE→AUX produz tarja visual transitória; resultado terminal e rearme não mantêm tarja antiga.
+
+## D-100 — Migração incremental da apresentação LED para Qt
+
+Na branch `display-tracking-on`, a identidade visual do ODIN - AOI é a
+referência para a nova apresentação PySide6. A migração não altera a
+classificação, persistência ou autoridades de produção.
+
+Durante a validação inicial, `python main.py --qt` seleciona a apresentação
+offline Qt, e a execução padrão mantém o runtime Tkinter. Nunca se inicia
+ambos os event loops ou dois serviços de câmera no mesmo processo. A
+substituição definitiva requer integração e regressão verificadas, inclusive
+F2/F3, e aprovação das etapas descritas em [QT_MIGRATION.md](QT_MIGRATION.md).

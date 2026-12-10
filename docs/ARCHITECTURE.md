@@ -79,6 +79,12 @@ Não devem compartilhar implicitamente:
 
 ## 4. Arquitetura atual e direção alvo
 
+A apresentação Qt (PySide6) está em migração incremental na branch
+`display-tracking-on`. A primeira etapa é offline e não possui autoridade
+produtiva. O runtime Tk permanece proprietário da inspeção até a migração
+validada; cada execução seleciona uma única interface. Veja
+[QT_MIGRATION.md](QT_MIGRATION.md).
+
 A branch `display` cresceu historicamente usando mixins e funções `instalar_*` para preservar compatibilidade durante muitas correções.
 
 Essa composição continua sendo parte do runtime atual, mas **não é o padrão desejado para novas responsabilidades**.

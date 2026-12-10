@@ -1,0 +1,257 @@
+"""Tema ODIN - LED, portado do ODIN - AOI (a0d1d78) para PySide6."""
+BRAND_NAME = "ODIN - LED"
+BRAND_SUBTITLE = "OBSERVADOR DIGITAL INTELIGENTE"
+WINDOW_TITLE = f"{BRAND_NAME} {BRAND_SUBTITLE}"
+
+# Gradientes de baixo contraste simulam luz nas bordas sem efeitos
+# gráficos ou sombras sobre as imagens. As métricas dos controles são
+# mantidas para preservar os breakpoints e os testes de geometria.
+STYLES = """
+QMainWindow, QDialog, QWidget#root {
+    background: #030a12; color: #eaf3f9;
+    font-family: "Segoe UI", "Arial"; font-size: 12px;
+}
+QLabel { color: #eaf3f9; }
+QLabel#subtitle, QLabel#hint { color: #afc5d5; }
+QFrame#headerBar {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
+        stop:0 #071724, stop:0.48 #050e18, stop:1 #030a12);
+    border: none; border-bottom: 1px solid #19779b;
+}
+QLabel#odinTitle {
+    color: #f1f7fb; font-family: Georgia, "Segoe UI"; font-size: 23px;
+    font-weight: 700; padding-left: 2px;
+}
+QLabel#odinSection {
+    color: #c9e5f3; font-size: 11px; font-weight: 600; padding-left: 10px;
+    border-left: 1px solid #316681;
+}
+QFrame#imageCard {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #103448, stop:0.13 #0a1f2e, stop:0.87 #061522, stop:1 #0a344a);
+    border: 1px solid #267d9e; border-radius: 8px;
+    border-top-color: #3aa9c9; border-bottom-color: #1698bf;
+}
+QFrame#imageCard[verdict="NG"] {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #352330, stop:0.14 #161a26, stop:0.87 #10141e, stop:1 #351d2b);
+    border: 1px solid #b34d62; border-top-color: #ed7a87; border-radius: 8px;
+}
+QFrame#toolbarCard, QFrame#statusCard, QFrame#expertsCard, QFrame#reviewLeft {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #0e2839, stop:0.17 #0a1c2a, stop:0.88 #071622, stop:1 #0b2332);
+    border: 1px solid #2a536a; border-radius: 7px;
+    border-top-color: #376d86;
+}
+QFrame#reviewLeft {
+    border-color: #287b9c; border-bottom-color: #197e9c;
+}
+QFrame#reviewLeft QFrame#statusCard {
+    background: transparent; border: none;
+}
+QFrame#expertsCard {
+    border: 1px solid #287b9c; border-top: 2px solid #19b5ed;
+    border-bottom-color: #197e9c;
+}
+QFrame#diagnosisCard {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #14364a, stop:0.22 #0d2534, stop:1 #0a1b29);
+    border: 1px solid #36677e;
+    border-left: 3px solid #27c9f0; border-radius: 6px;
+}
+QLabel#imageHeading, QLabel#expertsHeading {
+    color: #eff8ff; font-weight: 700; font-size: 13px;
+}
+QLabel#expertsNetwork { color: #54d6f5; font-size: 11px; font-weight: 600; }
+QLabel#expertsHint { color: #afc5d5; font-size: 11px; }
+QLabel#analysisElapsed { color: #89ddfa; font-weight: 600; }
+QLabel#autoStatus { color: #c5d9e8; font-size: 11px; }
+QFrame#telemetryDivider { border: none; background: #31546a; }
+QPushButton, QToolButton {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #23495e, stop:0.08 #183e54, stop:0.50 #102b3f,
+        stop:0.92 #0a2132, stop:1 #12364a);
+    color: #f0f8ff; padding: 4px 8px;
+    border: 1px solid #42768f; border-radius: 5px;
+    border-bottom-color: #23516c;
+    font-weight: 600; min-height: 18px;
+}
+QPushButton:hover, QToolButton:hover {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #286883, stop:0.14 #20526c, stop:0.85 #13374d, stop:1 #1d5770);
+    border-color: #41caef;
+}
+QPushButton:pressed, QToolButton:pressed {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #071b2a, stop:1 #174059);
+    border-color: #1b91b6;
+}
+QPushButton:focus, QToolButton:focus, QComboBox:focus, QDoubleSpinBox:focus {
+    border: 1px solid #55dcf7;
+}
+QPushButton#primaryAction {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #268bad, stop:0.09 #117799, stop:0.48 #084264,
+        stop:0.9 #0c5377, stop:1 #1687a9);
+    border: 1px solid #56defa; color: #f4fbff;
+}
+QPushButton#primaryAction:hover {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #42b3d3, stop:0.5 #09658b, stop:1 #158db1);
+    border-color: #a0edff;
+}
+QPushButton#primaryAction:pressed {
+    background: #07425c; border-color: #29a8cb;
+}
+QPushButton:disabled, QToolButton:disabled,
+QPushButton#primaryAction:disabled {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #142735, stop:1 #0b1924);
+    color: #809aaa; border-color: #294356;
+}
+QComboBox, QDoubleSpinBox {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #071520, stop:0.5 #0c2231, stop:1 #102e40);
+    color: #edf6fc; padding: 4px 7px;
+    border: 1px solid #416b82; border-radius: 5px; min-height: 18px;
+}
+QComboBox:hover, QDoubleSpinBox:hover { border-color: #39a9cd; }
+QComboBox:disabled, QDoubleSpinBox:disabled { background: #0d1b27; color: #7891a2; }
+QComboBox QAbstractItemView {
+    background: #0a1d2c; color: #eaf3f9;
+    selection-background-color: #125678;
+    border: 1px solid #3c7892;
+}
+QCheckBox { color: #d6e7f2; spacing: 6px; }
+QCheckBox::indicator { width: 13px; height: 13px; }
+QLabel#image, QLabel#fullscreenImage {
+    background: #02070c; border: 1px solid #24495e;
+    border-top-color: #152b3b; border-radius: 5px; color: #9bb3c7;
+}
+QMenu { background: #0a1c2b; color: #eaf3f9; border: 1px solid #3984a0; }
+QMenu::item { padding: 6px 16px; }
+QMenu::item:selected { background: #125678; }
+QToolTip { background: #102b40; color: #eef8ff; border: 1px solid #28779d; }
+QPlainTextEdit, QTableWidget { background: #061522; color: #eaf3f9; border: 1px solid #24495e; border-radius: 5px; gridline-color: #24495e; }
+QHeaderView::section { background: #12364a; color: #c9e5f3; border: 0; padding: 5px; }
+QScrollBar:vertical { background: #061522; width: 10px; }
+QScrollBar::handle:vertical { background: #27596b; min-height: 20px; border-radius: 4px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+"""
+
+
+def verdict_style(verdict: str) -> str:
+    """Cores do resultado real, nunca do nome do painel NG Image."""
+    top, middle, bottom, border, text = {
+        "OK": ("#246448", "#103c30", "#15573f", "#51c78d", "#9af1c4"),
+        "NG": ("#773540", "#481d29", "#652b3a", "#e87181", "#ffbdc4"),
+        "NA": ("#28475b", "#173244", "#1e3c50", "#4f7287", "#b8d6e8"),
+    }[verdict]
+    return (
+        f"background: qlineargradient(x1:0,y1:0,x2:0,y2:1, "
+        f"stop:0 {top}, stop:0.15 {middle}, stop:0.80 {middle}, stop:1 {bottom}); "
+        f"color: {text}; border: 1px solid {border}; border-radius: 5px; "
+        "padding: 2px 7px; font-size: 21px; font-weight: 700;"
+    )
+
+
+
+
+def odin_icon(symbol: str, size: int = 15, *, accent: str = "#43c7ef"):
+    """Ícones vetoriais simples desenhados pelo Qt, sem assets externos."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
+
+    icon = QIcon()
+    for mode, color in (
+        (QIcon.Mode.Normal, accent),
+        (QIcon.Mode.Disabled, "#557183"),
+    ):
+        pixmap = QPixmap(size * 2, size * 2)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(size / 24, size / 24)
+        pen = QPen(QColor(color), 1.7)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+
+        def line(x1, y1, x2, y2):
+            painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+
+        def polygon(points):
+            painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
+
+        if symbol == "mark":
+            polygon([(2, 21), (12, 3), (22, 21), (12, 15)])
+            line(7, 12, 17, 12)
+            line(8, 8, 16, 20)
+            line(16, 8, 8, 20)
+        elif symbol == "play":
+            polygon([(7, 4), (20, 12), (7, 20)])
+        elif symbol == "pause":
+            line(8, 4, 8, 20)
+            line(16, 4, 16, 20)
+        elif symbol == "stop":
+            painter.drawRect(QRectF(5, 5, 14, 14))
+        elif symbol == "back":
+            polygon([(15, 5), (5, 12), (15, 19)])
+            line(19, 5, 19, 19)
+        elif symbol == "forward":
+            polygon([(9, 5), (19, 12), (9, 19)])
+            line(5, 5, 5, 19)
+        elif symbol == "image":
+            painter.drawRoundedRect(QRectF(3, 3, 18, 18), 2, 2)
+            painter.drawEllipse(QRectF(6, 6, 4, 4))
+            line(4, 18, 11, 11)
+            line(11, 11, 16, 16)
+            line(16, 16, 20, 12)
+        elif symbol == "layers":
+            polygon([(12, 3), (22, 9), (12, 15), (2, 9)])
+            line(2, 13, 12, 19)
+            line(12, 19, 22, 13)
+            line(2, 17, 12, 23)
+            line(12, 23, 22, 17)
+        elif symbol == "inspection":
+            polygon([(12, 3), (22, 21), (2, 21)])
+            line(12, 8, 12, 14)
+            painter.drawEllipse(QRectF(11.3, 17, 1.4, 1.4))
+        elif symbol == "neural":
+            line(10, 8, 5, 17)
+            line(14, 8, 19, 17)
+            line(8, 20, 16, 20)
+            for x, y in ((12, 5), (5, 19), (19, 19)):
+                painter.drawEllipse(QRectF(x-3, y-3, 6, 6))
+        elif symbol == "target":
+            painter.drawEllipse(QRectF(4, 4, 16, 16))
+            painter.drawEllipse(QRectF(9, 9, 6, 6))
+            for coords in ((12, 1, 12, 5), (12, 19, 12, 23),
+                           (1, 12, 5, 12), (19, 12, 23, 12)):
+                line(*coords)
+        elif symbol == "refresh":
+            painter.drawArc(QRectF(4, 4, 16, 16), 35 * 16, 290 * 16)
+            line(4, 4, 4, 11)
+            line(4, 11, 11, 11)
+        elif symbol == "save":
+            polygon([(3, 3), (17, 3), (21, 7), (21, 21), (3, 21)])
+            painter.drawRect(QRectF(7, 3, 9, 7))
+            painter.drawRect(QRectF(7, 14, 10, 7))
+        elif symbol == "debug":
+            painter.drawRoundedRect(QRectF(7, 6, 10, 15), 4, 4)
+            line(12, 10, 12, 21)
+            line(9, 7, 5, 3)
+            line(15, 7, 19, 3)
+            for y in (10, 14, 18):
+                line(3, y, 7, y)
+                line(17, y, 21, y)
+        elif symbol == "camera":
+            painter.drawRoundedRect(QRectF(3, 7, 18, 13), 2, 2)
+            painter.drawEllipse(QRectF(8, 9, 8, 8))
+            line(7, 7, 9, 4)
+            line(9, 4, 15, 4)
+            line(15, 4, 17, 7)
+        painter.end()
+        icon.addPixmap(pixmap, mode)
+    return icon
