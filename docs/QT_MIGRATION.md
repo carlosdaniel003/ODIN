@@ -146,6 +146,19 @@ a proteção de previews e de rascunhos não salvos. Novos testes cobrem os
 defaults, calibração real e metadados desconhecidos/parciais.
 O aviso de fontes do plugin offscreen não impediu os testes. Reteste pendente.
 
+### Validação física — retorno das previews
+
+Reteste local e CI Windows/Linux do commit `c5610c4`: 27/27 testes,
+sem skips, falhas ou erros em cada ambiente.
+Durante a validação física foi reportada a ausência das previews de projetos.
+A página Qt agora consulta o cadastro canônico de snapshots e mostra a
+fotografia existente com ROIs amarelas, sem regravar configurações. Caminhos
+de uma instalação anterior podem ser resolvidos pelo nome exato cadastrado
+na pasta local led_project_previews. Foto ausente ou ilegível não impede
+carregar o projeto; resolução divergente oculta a sobreposição.
+A captura automática de novas previews ao salvar pelo Qt não faz parte
+desta correção. Reteste visual pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

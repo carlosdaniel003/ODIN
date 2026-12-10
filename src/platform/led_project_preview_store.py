@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
 
 from src.infra.config_repository import ConfigRepository
 from src.platform.led_project_repository import normalizar_nome_projeto_led
@@ -55,6 +56,26 @@ def obter_preview_projeto_led(
     configuracao = repository.carregar_configuracao_existente_sem_alerta()
     dados = _obter_mapa_previews(configuracao).get(nome)
     return copy.deepcopy(dados) if isinstance(dados, dict) else None
+
+
+def localizar_arquivo_preview_projeto_led(
+    repository: ConfigRepository, nome_projeto: str | None,
+) -> Path | None:
+    """Localiza somente a foto cadastrada; suporta mudança de pasta/OS."""
+    dados = obter_preview_projeto_led(repository, nome_projeto)
+    if dados is None:
+        return None
+    original = dados["image_path"]
+    caminho = Path(original)
+    if caminho.is_file():
+        return caminho
+    # A instalação pode ter mudado de diretório. Usa o nome exato da foto
+    # cadastrada na pasta canônica, sem buscar por prefixo do projeto.
+    windows = PureWindowsPath(original)
+    if windows.parent.name.casefold() != "led_project_previews":
+        return None
+    local = repository.config_file.parent / "led_project_previews" / windows.name
+    return local if local.is_file() else None
 
 
 def definir_preview_projeto_led(

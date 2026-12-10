@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QImageReader, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QInputDialog,
@@ -14,6 +14,7 @@ from src.core.roi_geometry import pontos_segmento, roi_dentro_imagem
 from src.models.led_selection import LedSelection
 from src.ui.qt.engineering import validate_geometry
 from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
+from src.platform.led_project_preview_store import localizar_arquivo_preview_projeto_led
 
 
 def page_heading(layout, title, back):
@@ -44,8 +45,25 @@ class ProjectPage(QWidget):
         self.info = QLabel()
         self.info.setWordWrap(True)
         layout.addWidget(self.info)
+        content = QHBoxLayout()
+        preview_panel = QFrame()
+        preview_panel.setObjectName("imageCard")
+        preview_layout = QVBoxLayout(preview_panel)
+        preview_title = QLabel("PREVIEW DO PROJETO")
+        preview_title.setObjectName("imageHeading")
+        preview_layout.addWidget(preview_title)
+        self.preview = RoiCanvas()
+        self.preview.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.preview.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        preview_layout.addWidget(self.preview, 1)
+        self.preview_status = QLabel("Selecione um projeto.")
+        self.preview_status.setObjectName("hint")
+        self.preview_status.setWordWrap(True)
+        preview_layout.addWidget(self.preview_status)
+        content.addWidget(preview_panel, 3)
         self.refs = QListWidget()
-        layout.addWidget(self.refs, 1)
+        content.addWidget(self.refs, 2)
+        layout.addLayout(content, 1)
         self.confirm = QPushButton("Usar projeto nesta sessão")
         self.confirm.setObjectName("primaryAction")
         self.confirm.clicked.connect(self._choose)
@@ -133,11 +151,37 @@ class ProjectPage(QWidget):
             self.selector.blockSignals(False)
             self.current = None
             self.confirm.setEnabled(False)
+            self.preview.clear_image()
+            self.preview_status.setText("Não foi possível carregar os projetos.")
             self.info.setText(str(exc))
+
+    def _load_preview(self, draft):
+        try:
+            path = localizar_arquivo_preview_projeto_led(self.session.repository, draft.name)
+            if path is None:
+                self.preview_status.setText("Sem imagem real cadastrada ou arquivo indisponível.")
+                return
+            reader = QImageReader(str(path))
+            image = reader.read()
+            if image.isNull():
+                self.preview_status.setText("Não foi possível ler a foto cadastrada.")
+                return
+            self.preview.set_image(image)
+            size = (image.width(), image.height())
+            if draft.resolution is not None and draft.resolution != size:
+                self.preview_status.setText("Foto real salva · resolução incompatível; ROIs ocultadas.")
+                return
+            self.preview.show_rois(draft.rois, color_override="#FACC15")
+            self.preview_status.setText("Imagem real salva · amarelo: ROIs cadastradas")
+        except Exception as exc:
+            self.preview.clear_image()
+            self.preview_status.setText(f"Preview indisponível: {exc}")
 
     def _load(self, name):
         self.current = None
         self.refs.clear()
+        self.preview.clear_image()
+        self.preview_status.setText("Selecione um projeto.")
         self.confirm.setEnabled(False)
         if not name:
             self.info.setText("Nenhum projeto LED cadastrado. Desenhe ROIs e use Salvar como novo projeto.")
@@ -159,8 +203,10 @@ class ProjectPage(QWidget):
                     self.refs.addItem(f"    {scope} · {sample.get('image_path') or 'features cadastradas'}")
             self.current = draft
             self.confirm.setEnabled(True)
+            self._load_preview(draft)
         except Exception as exc:
             self.info.setText(str(exc))
+            self.preview_status.setText("Projeto indisponível.")
 
     def _choose(self):
         if self.current is not None:
@@ -255,12 +301,12 @@ class RoiCanvas(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
-    def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1):
+    def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1, color_override=None):
         for item in self._overlays:
             self.scene().removeItem(item)
         self._overlays.clear()
         for index, roi in enumerate(rois):
-            color = QColor("#f5c518" if index == selected else "#39d0f4")
+            color = QColor(color_override or ("#f5c518" if index == selected else "#39d0f4"))
             pen = QPen(color, 2)
             pen.setCosmetic(True)
             if roi.eh_segmento:
