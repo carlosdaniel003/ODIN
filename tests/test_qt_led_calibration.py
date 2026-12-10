@@ -78,6 +78,48 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.assertEqual(["NOVO", "TESTE"], self.session.projects())
         self.assertEqual("NOVO", self.session.draft.name)
 
+    def test_empty_calibration_defaults_allow_save_and_rename(self):
+        from src.platform.f2_board_presence_references import (
+            F2_BOARD_PRESENCE_KEY, normalizar_referencias_presenca,
+        )
+        from src.platform.f2_board_shape_editor import (
+            F2_BOARD_SHAPE_KEY, obter_contorno_placa_projeto,
+        )
+        from src.platform.f2_tracking_orientation_references import (
+            F2_TRACKING_ORIENTATION_KEY, normalizar_referencias_orientacao,
+        )
+        from src.models.led_selection import LedSelection
+
+        cfg = self.repo.carregar_configuracao_estrita()
+        cfg["led_projects"]["TESTE"].update({
+            F2_BOARD_PRESENCE_KEY: normalizar_referencias_presenca({}),
+            F2_BOARD_SHAPE_KEY: obter_contorno_placa_projeto({}, None),
+            F2_TRACKING_ORIENTATION_KEY: normalizar_referencias_orientacao({}),
+        })
+        self.repo.escrever_configuracao_atomica(cfg)
+        self.session.use_project(self.session.read_project("TESTE"))
+        self.session.apply_rois([LedSelection("LED_001", 65, 60, 5)], (120, 120))
+        self.session.save_project("TESTE")
+        self.assertEqual("NOVO", self.session.rename_project("TESTE", "Novo"))
+        self.assertEqual(65, self.session.read_project("NOVO").rois[0].centro_x)
+
+    def test_real_calibration_blocks_overwrite_and_rename(self):
+        self.cal.save_photo("board_on", self.frame)
+        original = self.repo.config_file.read_bytes()
+        with self.assertRaisesRegex(ValueError, "calibração"):
+            self.session.rename_project("TESTE", "Novo")
+        with self.assertRaisesRegex(ValueError, "metadados avançados"):
+            self.session.save_project("TESTE")
+        self.assertEqual(original, self.repo.config_file.read_bytes())
+
+    def test_unknown_or_partial_metadata_is_not_treated_as_empty(self):
+        from src.ui.qt.engineering import _has_advanced_project_metadata
+        from src.platform.f2_board_presence_references import F2_BOARD_PRESENCE_KEY
+        self.assertTrue(_has_advanced_project_metadata({"future_calibration": {}}))
+        self.assertTrue(_has_advanced_project_metadata({
+            F2_BOARD_PRESENCE_KEY: {"board_on": {"unexpected": 1}},
+        }))
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

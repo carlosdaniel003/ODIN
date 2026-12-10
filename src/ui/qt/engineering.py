@@ -19,12 +19,43 @@ from src.infra.config_repository import ConfigRepository
 from src.models.led_selection import LedSelection
 from src.platform.led_project_repository import instalar_repositorio_projetos_led, normalizar_nome_projeto_led
 from src.platform.camera_advanced_config import instalar_normalizacao_config_repository
+from src.platform.f2_board_presence_references import (
+    F2_BOARD_PRESENCE_KEY, normalizar_referencias_presenca,
+)
+from src.platform.f2_board_shape_editor import (
+    F2_BOARD_SHAPE_KEY, obter_contorno_placa_projeto,
+)
+from src.platform.f2_tracking_orientation_references import (
+    F2_TRACKING_ORIENTATION_KEY, normalizar_referencias_orientacao,
+)
 from src.platform.reference_project_sets import agregar_features_referencias
 from src.platform.reference_capture import recortar_referencia_roi
 from src.platform.reference_project_store import (
     obter_referencias_ativas, TIPOS_REFERENCIA, salvar_amostra_referencia,
     sincronizar_espelho_legado, escrever_configuracao, remover_amostra_referencia,
 )
+
+
+def _has_advanced_project_metadata(raw):
+    """Aceita somente os defaults vazios dos schemas F2 conhecidos.
+
+    Compara o valor bruto: normalizar dados inválidos antes da comparação
+    poderia ocultar uma calibração parcial ou metadados desconhecidos.
+    """
+    basic = {"name", "fixed_leds", "updated_at", "references", "master_resolution"}
+    empty = {
+        F2_BOARD_PRESENCE_KEY: normalizar_referencias_presenca({}),
+        F2_BOARD_SHAPE_KEY: obter_contorno_placa_projeto({}, None),
+        F2_TRACKING_ORIENTATION_KEY: normalizar_referencias_orientacao({}),
+    }
+    for key, value in raw.items():
+        if key in basic:
+            continue
+        if key in empty and (value is None or value == {} or value == empty[key]):
+            continue
+        # Campos desconhecidos não pertencem ao editor comum.
+        return True
+    return False
 
 
 def resolution_of(frame):
@@ -124,8 +155,7 @@ class EngineeringSession:
             if stored.resolution and stored.resolution != self.draft.resolution:
                 raise ValueError("Não é permitido alterar a resolução mestre neste editor.")
             raw = self._raw_project(cfg, name)
-            basic = {"name", "fixed_leds", "updated_at", "references", "master_resolution"}
-            if any(value for key, value in raw.items() if key not in basic):
+            if _has_advanced_project_metadata(raw):
                 raise ValueError("Projeto com metadados avançados F2. Use Salvar como novo.")
         self.repository.salvar_leds_fixos(self.draft.rois, *self.draft.resolution,
                                          projeto=name, sincronizar_referencias=True)
@@ -152,8 +182,7 @@ class EngineeringSession:
             raise ValueError("Nome ou projeto inválido.")
         if name == old:
             return name
-        basic = {"name", "fixed_leds", "updated_at", "references", "master_resolution"}
-        if any(value for key, value in raw.items() if key not in basic) or old in cfg.get("led_project_previews", {}):
+        if _has_advanced_project_metadata(raw) or old in cfg.get("led_project_previews", {}):
             raise ValueError("Projeto com calibração ou preview legado. Renomeie pelo runtime atual.")
         if self.draft.name == old and self._signature(self.draft) != self._loaded_geometry:
             raise ValueError("Salve o rascunho antes de renomear.")

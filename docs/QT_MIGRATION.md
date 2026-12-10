@@ -134,6 +134,18 @@ execução de todos os testes e zero skips em Ubuntu e Windows. Bibliotecas
 nativas Linux são instaladas explicitamente; a causa exata do ImportError
 anterior ainda não foi registrada, pois o skip ocultava a exceção.
 
+### Reteste Windows — 10/12/2026
+
+No equipamento do usuário, Python 3.14.5, PySide6/Qt 6.12.1 e OpenCV 5.1.0:
+24 testes processados, 23 aprovados, 1 erro, zero skips, em 2,910 s.
+O erro em `test_project_order_and_safe_rename` revelou que o editor
+tratava os dicionários vazios padrão de calibração como dados avançados.
+A proteção de gravação e renomeação passa a distinguir os defaults brutos
+dos schemas F2 de campos preenchidos, parciais ou desconhecidos; mantém-se
+a proteção de previews e de rascunhos não salvos. Novos testes cobrem os
+defaults, calibração real e metadados desconhecidos/parciais.
+O aviso de fontes do plugin offscreen não impediu os testes. Reteste pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
