@@ -16,7 +16,7 @@ Não há dependência operacional do repositório AOI.
 - Validação física e visual em Windows/Linux ainda necessárias.
 
 Instalação: `python -m pip install -r requirements-qt.txt`.
-Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
+Teste obrigatório: `python tests/run_qt_led_validation.py` (QApplication real e zero skips).
 
 ## Etapa 2 — câmera Qt
 
@@ -112,8 +112,45 @@ Teste: `python -m unittest discover -s tests -p "test_qt_led_*.py" -v`.
 - Esta integração não equivale a liberação industrial: validar paridade de
   presença/rearme/tracking, latência e hardware real antes da etapa 5.
 
-## Próxima etapa — depende de OK
-5. Auditar regressão F2/F3, escolher entrada padrão Qt somente com validação
-   suficiente, desativar caminhos substituídos e remover resíduos comprovados.
+## Etapa 5 — auditoria e gate de liberação (BLOQUEADA)
 
-F3 permanece disponível no runtime legado; nenhum algoritmo F2/F3 é alterado.
+Auditoria do commit `658efc57634c1cffab7f75f7440280eca6a744cd`:
+
+| Workflow | Resultado real |
+| --- | --- |
+| Qt LED shell, run 48618878164 | 24 testes ignorados, zero executados efetivamente |
+| F2 automatic analysis, run 48618878326 | 150 testes F2 OK; bloco F3 com 5 falhas em 67 testes |
+| Windows camera handoff, run 48618878134 | 74 testes, 1 falha e 1 erro |
+| Display F3 isolation, run 48618878180 | blocos iniciais OK; bloco preview clarity com 1 falha |
+| Display F3 neural dataset, run 48618878322 | 129 testes OK |
+
+Os mesmos oito testes legados com falha/erro aparecem nos runs de
+`57e80d8609eaf0bf162c8318b07f99138859a8e1` (etapa 4A), portanto não são
+regressões novas da etapa 4B. A suíte Qt daquele commit também ignorava
+todos os 20 testes. O status verde não comprovava a execução dos testes Qt.
+
+A CI passa a exigir import de QtWidgets, criação de QApplication offscreen,
+execução de todos os testes e zero skips em Ubuntu e Windows. Bibliotecas
+nativas Linux são instaladas explicitamente; a causa exata do ImportError
+anterior ainda não foi registrada, pois o skip ocultava a exceção.
+
+### Condições de liberação
+
+- [ ] Gate Qt sem skips em ambos os sistemas.
+- [ ] Resolver ou diagnosticar as falhas de regressão legadas sem afrouxar
+  assertivas nem alterar algoritmos F3 apenas para obter CI verde.
+- [ ] Teste físico com projeto/câmera: OK, NG, Enter, presença, tracking em
+  0/90/180/270 graus, perda de pose/HOLD, retirada/rearme, reconexão e
+  ausência de contagem duplicada; comparar Tk e Qt no mesmo equipamento.
+- [ ] Medir latência do ciclo (p50/p95), FPS e estabilidade em sessão
+  representativa; verificar ausência de fila e congelamento da interface.
+- [ ] Confirmar escopo F3: não migrado para Qt. Preservar seu acesso legado.
+- [ ] Paridade de controles especializados, ajustes de câmera ao vivo,
+  gerenciamento de projetos calibrados, registros e fotos NG industriais.
+- [ ] Somente depois de validação e autorização explícita, promover a entrada
+  Qt e remover caminhos efetivamente substituídos.
+
+**Decisão atual:** não alterar `main.py`, não excluir Tkinter nem liberar
+logs produtivos Qt. A entrada padrão continua `python main.py`; a candidata
+continua `python main.py --qt`. Não executar ambas simultaneamente.
+Nenhum algoritmo F2/F3 é alterado pela auditoria.
