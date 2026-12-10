@@ -12,6 +12,15 @@ F2 e F3 compartilham componentes de baixo nível — câmera, extração de cara
 
 > Este README documenta o comportamento atual da branch `display`.
 
+### Interface ODIN - LED (`display-tracking-on`)
+
+A tela principal passa a usar a identificação **ODIN - LED**, sem os botões
+Display F3 e Detectar LEDs Automático. A ação de inspeção F2, o atalho F3 e a
+lógica existente de análise/câmera são preservados. A barra reorganiza os
+controles em duas linhas abaixo de 1200 px; abaixo de 800 px de altura o
+painel usa um perfil compacto. Os fluxos que ainda abrem janelas próprias
+serão migrados separadamente, preservando seus lifecycles.
+
 
 ## Documentação obrigatória para desenvolvimento
 

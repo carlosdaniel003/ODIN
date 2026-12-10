@@ -5,23 +5,20 @@ def criar_topo_profissional(self) -> None:
     self.frame_topo = tk.Frame(
         self.frame_principal,
         bg=self.COR_TOPO,
-        height=88,
     )
     self.frame_topo.pack(
         fill=tk.X,
         padx=10,
         pady=(8, 4),
     )
-    self.frame_topo.grid_propagate(False)
-    self.frame_topo.grid_columnconfigure(0, weight=0, minsize=205)
+    self.frame_topo.grid_columnconfigure(0, weight=0)
     self.frame_topo.grid_columnconfigure(1, weight=1)
-    self.frame_topo.grid_columnconfigure(2, weight=0, minsize=365)
-    self.frame_topo.grid_rowconfigure(0, weight=1)
+    self.frame_topo.grid_columnconfigure(2, weight=0)
+    self.frame_topo.grid_rowconfigure(0, weight=0)
 
     self.frame_marca = tk.Frame(
         self.frame_topo,
         bg=self.COR_TOPO,
-        width=205,
     )
     self.frame_marca.grid(
         row=0,
@@ -29,7 +26,6 @@ def criar_topo_profissional(self) -> None:
         sticky="nsew",
         padx=(10, 6),
     )
-    self.frame_marca.pack_propagate(False)
 
     self.label_icone = tk.Label(
         self.frame_marca,
@@ -52,7 +48,7 @@ def criar_topo_profissional(self) -> None:
 
     self.label_titulo = tk.Label(
         self.frame_titulo,
-        text="ODIN",
+        text="ODIN - LED",
         font=("Segoe UI", 20, "bold"),
         fg=self.COR_TEXTO,
         bg=self.COR_TOPO,
@@ -75,7 +71,6 @@ def criar_topo_profissional(self) -> None:
     self.frame_topo_direita = tk.Frame(
         self.frame_topo,
         bg=self.COR_TOPO,
-        width=365,
     )
     self.frame_topo_direita.grid(
         row=0,
@@ -83,8 +78,7 @@ def criar_topo_profissional(self) -> None:
         sticky="nsew",
         padx=(6, 8),
     )
-    # F2 e F3 também ocupam esta área. Deixe o frame crescer conforme os
-    # controles para que nenhum botão seja recortado por uma largura fixa.
+    # A área de ações cresce de acordo com seus controles, inclusive F2.
     self.frame_topo_direita.pack_propagate(True)
 
     self.botao_configuracoes = tk.Button(
@@ -135,9 +129,9 @@ def criar_topo_profissional(self) -> None:
         row=0,
         column=1,
         sticky="nsew",
-        pady=18,
+        pady=6,
     )
-    for coluna in range(7):
+    for coluna in range(6):
         self.frame_botoes.grid_columnconfigure(
             coluna,
             weight=1,
@@ -178,27 +172,20 @@ def criar_topo_profissional(self) -> None:
     )
 
     self.criar_botao_topo(
-        texto="Detectar LEDs\nAutomático",
-        comando=self.callbacks["detectar_leds_automaticamente"],
-        cor_fundo="#3B2F0B",
-        cor_texto="#FDE68A",
-    ).grid(row=0, column=3, sticky="nsew", padx=2)
-
-    self.criar_botao_topo(
         texto="Carregar LEDs",
         comando=self.callbacks["carregar_leds_fixos"],
         cor_fundo="#13210F",
         cor_texto="#BBF7D0",
-    ).grid(row=0, column=4, sticky="nsew", padx=2)
+    ).grid(row=0, column=3, sticky="nsew", padx=2)
 
     self.criar_botao_topo(
         texto="Analisar",
         comando=self.callbacks["analisar_led_selecionado"],
         cor_fundo="#0F3D24",
         cor_texto="#BBF7D0",
-    ).grid(row=0, column=5, sticky="nsew", padx=2)
+    ).grid(row=0, column=4, sticky="nsew", padx=2)
 
     self.criar_botao_topo(
         texto="Limpar seleção",
         comando=self.callbacks["limpar_tela"],
-    ).grid(row=0, column=6, sticky="nsew", padx=2)
+    ).grid(row=0, column=5, sticky="nsew", padx=2)

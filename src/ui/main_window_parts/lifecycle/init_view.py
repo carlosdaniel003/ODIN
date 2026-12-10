@@ -42,14 +42,14 @@ def __init__(self, root: tk.Tk, callbacks: dict, raio_atual_px: int) -> None:
     self._redesenho_imagem_tela_cheia_pendente = None
     self._imagens_tela_cheia_bindings_instalados = False
 
-    self.root.title("ODIN - Observador Digital Inteligente")
+    self.root.title("ODIN - LED")
 
     largura_tela = max(800, int(self.root.winfo_screenwidth()))
     altura_tela = max(600, int(self.root.winfo_screenheight()))
     largura_inicial = min(1600, largura_tela)
     altura_inicial = min(900, altura_tela)
-    largura_minima = min(1280, largura_tela)
-    altura_minima = min(760, altura_tela)
+    largura_minima = min(1024, largura_tela)
+    altura_minima = min(600, altura_tela)
 
     self.root.geometry(f"{largura_inicial}x{altura_inicial}")
     self.root.minsize(largura_minima, altura_minima)

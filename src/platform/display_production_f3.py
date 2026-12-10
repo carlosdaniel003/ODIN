@@ -129,37 +129,8 @@ class DisplayProductionF3Mixin:
             add="+",
         )
 
-        parent = getattr(self.view, "frame_topo_direita", self.root)
-        self.botao_operacao_display_f3 = tk.Button(
-            parent,
-            text="DISPLAY  F3",
-            command=self.abrir_tela_producao_display_f3,
-            font=("DejaVu Sans", 10, "bold"),
-            bg=self.DISPLAY_F3_BUTTON_BG,
-            fg="#FFFFFF",
-            activebackground=self.DISPLAY_F3_BUTTON_ACTIVE_BG,
-            activeforeground="#FFFFFF",
-            relief="flat",
-            bd=0,
-            padx=16,
-            pady=8,
-            cursor="hand2",
-        )
-
-        if parent is self.root:
-            self.botao_operacao_display_f3.place(
-                relx=1.0,
-                x=-188,
-                y=16,
-                anchor="ne",
-            )
-            self.botao_operacao_display_f3.lift()
-        else:
-            self.botao_operacao_display_f3.pack(
-                side=tk.RIGHT,
-                padx=(0, 8),
-                pady=18,
-            )
+        # ODIN - LED não expõe o botão F3 na barra principal.
+        # O atalho e o runtime legado continuam disponíveis para regressões.
 
     def _obter_rotacao_visual_display_f3(self) -> int:
         return obter_rotacao_visual_display(getattr(self, "view", None))
