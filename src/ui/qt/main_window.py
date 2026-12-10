@@ -20,7 +20,7 @@ from src.platform.camera_screenshot import (
 from src.platform.segment_display_runtime import TEMPO_RETORNO_CAMERA_MS
 from src.app import INTERVALO_RENDERIZACOES_CAMERA_MS
 from src.ui.main_window_parts.image.rotacao_visual_principal import proxima_rotacao_visual
-from src.ui.qt.dashboard_widgets import ClickableImage, ImageViewer, LedHistory, paint_guides
+from src.ui.qt.dashboard_widgets import ClickableImage, ImageViewer, paint_guides, dashboard_verdict_style
 from src.infra.image_io import carregar_imagem_opencv
 from src.infra.production_log_repository import ProductionLogRepository
 from src.ui.qt.camera_controller import CameraController
@@ -33,7 +33,7 @@ from src.ui.qt.f2_validation import F2FrameJob, ValidationSession
 from src.platform.f2_automatic_analysis import carregar_analise_automatica_f2
 from src.platform.f2_object_tracking import carregar_rastreamento_automatico_f2
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
-from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon, verdict_style
+from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon
 
 
 def toolbar_columns(width: int) -> int:
@@ -299,12 +299,10 @@ class MainWindow(QMainWindow):
 
         workspace = QGridLayout()
         workspace.setSpacing(7)
-        workspace.setColumnStretch(0, 3)
+        workspace.setColumnStretch(0, 5)
         workspace.setColumnStretch(1, 1)
         workspace.setRowStretch(0, 5)
         workspace.setRowStretch(1, 2)
-        workspace.setRowStretch(2, 1)
-        workspace.setRowStretch(3, 1)
         layout.addLayout(workspace, 1)
 
         self.main_image = ImageCard("INSPEÇÃO · IMAGEM ATUAL", "Abra uma imagem real", "camera")
@@ -325,7 +323,14 @@ class MainWindow(QMainWindow):
         for card in (self.channel, self.heatmap, self.mask, self.roi):
             images.addWidget(card, 1)
         workspace.addLayout(images, 1, 0)
-        workspace.addWidget(self._result_panel(), 0, 1, 2, 1)
+        sidebar = QWidget()
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(0, 0, 0, 0)
+        sidebar_layout.setSpacing(6)
+        sidebar_layout.addWidget(self._result_panel(), 1)
+        sidebar.setMinimumWidth(210)
+        sidebar.setMaximumWidth(340)
+        workspace.addWidget(sidebar, 0, 1, 2, 1)
 
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -343,17 +348,16 @@ class MainWindow(QMainWindow):
         copy_log.clicked.connect(self.copy_log)
         log_header.addWidget(copy_log)
         debug_layout.addLayout(log_header)
-        debug_layout.addWidget(self.log, 1)
-        workspace.addWidget(debug, 2, 0, 1, 2)
-        history_panel = QFrame()
-        history_panel.setObjectName("toolbarCard")
-        history_layout = QVBoxLayout(history_panel)
-        history_title = QLabel("HISTÓRICO DA SESSÃO / LEDs ANALISADOS")
-        history_title.setObjectName("imageHeading")
-        history_layout.addWidget(history_title)
-        self.led_history = LedHistory()
-        history_layout.addWidget(self.led_history, 1)
-        workspace.addWidget(history_panel, 3, 0, 1, 2)
+        self.log.setMinimumHeight(36)
+        self.log.setMaximumHeight(64)
+        debug_layout.addWidget(self.log)
+        sidebar_layout.addWidget(debug)
+        self.verdict = QLabel()
+        self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.verdict.setMinimumHeight(35)
+        self.verdict.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._set_dashboard_verdict("NA")
+        layout.addWidget(self.verdict)
         self._arrange_toolbar()
         self.pages.addWidget(self._camera_page())
         self.project_page = ProjectPage(self.engineering)
@@ -474,6 +478,8 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
 
     def _escape_dashboard(self):
+        if self.pages.currentWidget() is self.roi_page and self.roi_page.cancel_pending_vertices():
+            return
         if self.isFullScreen():
             self.showMaximized()
         elif self.pages.currentWidget() is self.f2_page:
@@ -528,7 +534,7 @@ class MainWindow(QMainWindow):
     def _request_technical_views(self, *, force=False):
         if (self.pages.currentWidget() is not self.dashboard or self._frame is None
                 or self.camera.state not in ("idle", "live")
-                or self.verdict.text() != "SEM ANÁLISE"
+                or self._dashboard_verdict != "NA"
                 or self._frozen or self._job is not None or self._aux_job is not None):
             return
         now = time.monotonic()
@@ -547,7 +553,7 @@ class MainWindow(QMainWindow):
         self._aux_job = None
         epoch, images = payload
         if (epoch == self._aux_epoch and not self._frozen and self._frame is not None
-                and self.verdict.text() == "SEM ANÁLISE"):
+                and self._dashboard_verdict == "NA"):
             if self.camera.state == "idle":
                 self._offline_views = images
             if self.pages.currentWidget() is self.dashboard:
@@ -564,7 +570,7 @@ class MainWindow(QMainWindow):
     def _back_to_dashboard(self):
         self.pages.setCurrentWidget(self.dashboard)
         if not self._frozen and self._frame is not None:
-            if self.camera.state == "live" or self.verdict.text() == "SEM ANÁLISE":
+            if self.camera.state == "live" or self._dashboard_verdict == "NA":
                 self._render_main()
                 self._request_technical_views(force=True)
         self._sync_engineering_actions()
@@ -774,9 +780,13 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText(f"{len(rois)} ROIs aplicadas ao rascunho. Projeto salvo intacto.")
         self._back_to_dashboard()
 
+    def _set_dashboard_verdict(self, state):
+        self._dashboard_verdict = state
+        self.verdict.setText({"NA": "NO AGUARDO", "OK": "APROVADO", "NG": "REPROVADO"}[state])
+        self.verdict.setStyleSheet(dashboard_verdict_style(state))
+
     def _reset_verdict(self):
-        self.verdict.setText("SEM ANÁLISE")
-        self.verdict.setStyleSheet(verdict_style("NA"))
+        self._set_dashboard_verdict("NA")
         self._invalidate_technical_views()
         self._render_main()
         self._apply_technical_views(self._offline_views or {})
@@ -814,11 +824,9 @@ class MainWindow(QMainWindow):
         result, images = payload
         for key, card in self._dashboard_cards().items():
             card.set_image(images.get(key))
-        self.led_history.append_results(result.results)
         self._aux_refresh_pending = False
         state = "OK" if result.ok else "NG"
-        self.verdict.setText(state + " · MANUAL")
-        self.verdict.setStyleSheet(verdict_style(state))
+        self._set_dashboard_verdict(state)
         total = len(result.results)
         confidence = sum(item.confianca for item in result.results) / max(total, 1)
         self.details.setText(
@@ -1086,11 +1094,6 @@ class MainWindow(QMainWindow):
         self.master_label = QLabel("Resolução mestre: —")
         self.master_label.setWordWrap(True)
         layout.addWidget(self.master_label)
-        self.verdict = QLabel("SEM ANÁLISE")
-        self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.verdict.setStyleSheet(verdict_style("NA"))
-        self.verdict.setWordWrap(True)
-        layout.addWidget(self.verdict)
         self.resume_button = QPushButton("Retomar câmera")
         self.resume_button.clicked.connect(self.resume_live)
         self.resume_button.hide()

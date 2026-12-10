@@ -74,9 +74,11 @@ class QtInteractionTests(unittest.TestCase):
         page._drag_move(60, 55)
         page._drag_end()
         self.assertEqual((60, 55), (page.rois[0].centro_x, page.rois[0].centro_y))
-        page.radius.setValue(12)
-        page._resize_selected()
+        for _ in range(4):
+            page.canvas.resize_requested.emit(1)
         self.assertEqual(12, page.rois[0].raio)
+        page.canvas.resize_requested.emit(-1)
+        self.assertEqual(11, page.rois[0].raio)
         page._update_loupe(60, 55)
         self.assertFalse(page.loupe.pixmap().isNull())
         self.assertEqual((190, 190), (page.loupe.pixmap().width(), page.loupe.pixmap().height()))
@@ -93,11 +95,11 @@ class QtInteractionTests(unittest.TestCase):
         page = RoiPage()
         self.addCleanup(page.close)
         page.start(qimage_from_bgr(np.zeros((120,160,3), dtype=np.uint8)), (160,120), [polygon])
+        page.mode.setCurrentIndex(2)
         page.list.setCurrentRow(0)
-        page.width.setValue(polygon.largura*2)
-        page.height.setValue(polygon.altura*2)
-        page._resize_selected()
-        self.assertEqual(polygon.largura*2, page.rois[0].largura)
+        page.canvas.resize_requested.emit(1)
+        self.assertGreater(page.rois[0].largura, polygon.largura)
+        self.assertEqual(polygon.angulo, page.rois[0].angulo)
         self.assertEqual(4, len(page.rois[0].pontos_segmento_livre))
         page.mode.setCurrentIndex(3)
         page._click(30, 30)
@@ -105,12 +107,52 @@ class QtInteractionTests(unittest.TestCase):
         page._delete_shortcuts[1].activated.emit()
         self.assertEqual([(30,30)], page.points)
         self.assertEqual(1, len(page.rois))
+        self.assertTrue(page.cancel_pending_vertices())
+        self.assertEqual([], page.points)
+        self.assertFalse(page.cancel_pending_vertices())
+
+    def test_point_to_point_closes_near_first_vertex(self):
+        import numpy as np
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        page = RoiPage()
+        self.addCleanup(page.close)
+        page.resize(1000, 700)
+        page.show()
+        self.app.processEvents()
+        page.start(qimage_from_bgr(np.zeros((120, 160, 3), dtype=np.uint8)), (160,120), [])
+        page.mode.setCurrentIndex(3)
+        for point in [(30,30), (90,30), (90,90), (30,90)]:
+            page._click(*point)
+        self.assertEqual(4, len(page.points))
+        page._click(30,30)
+        self.assertEqual([], page.points)
+        self.assertEqual(1, len(page.rois))
+        self.assertEqual(4, len(page.rois[0].pontos_segmento_livre))
+
+    def test_loupe_zoom_is_independent_of_roi_size(self):
+        import numpy as np
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        page = RoiPage()
+        self.addCleanup(page.close)
+        frame = np.zeros((120, 160, 3), dtype=np.uint8)
+        frame[60, 80] = (255, 255, 255)
+        page.start(qimage_from_bgr(frame), (160,120), [])
+        page.mode.setCurrentIndex(3)
+        page._update_loupe(80,60)
+        before = page.loupe.pixmap().toImage()
+        page.radius.setValue(40)
+        page._refresh_loupe()
+        self.assertEqual(before, page.loupe.pixmap().toImage())
+        page.loupe_zoom.setValue(8)
+        self.assertNotEqual(before, page.loupe.pixmap().toImage())
 
     def test_camera_startup_preference_and_ambiguity(self):
         from src.ui.qt.camera_controller import preferred_camera_index
         self.assertEqual(0, preferred_camera_index({0: None}, "linux"))
         self.assertIsNone(preferred_camera_index({0: None, 1: None}, "linux"))
-        self.assertEqual(1, preferred_camera_index({0: None, 1: None}, "win32"))
-        self.assertEqual(2, preferred_camera_index({2: None}, "win32"))
-        self.assertIsNone(preferred_camera_index({0: None}, "win32"))
+        self.assertEqual(0, preferred_camera_index({0: None, 1: None}, "win32"))
+        self.assertIsNone(preferred_camera_index({2: None}, "win32"))
+        self.assertEqual(0, preferred_camera_index({0: None}, "win32"))
         self.assertIsNone(preferred_camera_index({1: None, 2: None}, "win32"))

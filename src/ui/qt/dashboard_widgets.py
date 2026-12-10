@@ -4,8 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QDialog, QHeaderView, QHBoxLayout, QLabel,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 from src.ui.qt.engineering_pages import RoiCanvas
 
@@ -93,37 +92,13 @@ class ImageViewer(QDialog):
             self._shortcuts.append(shortcut)
 
 
-class LedHistory(QTableWidget):
-    """Session history of actual engine results, independent of production logs."""
-    def __init__(self):
-        super().__init__(0, 8)
-        self.setHorizontalHeaderLabels([
-            "ID LED", "Posição (x, y)", "Status", "Confiança",
-            "v_mean", "v_max", "Glow", "Observação",
-        ])
-        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.verticalHeader().hide()
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)
-        self.setMinimumHeight(75)
-        self._last = None
-
-    def append_results(self, results):
-        for item in results:
-            features = item.features
-            key = (item.id, item.status, item.centro_x, item.centro_y, item.raio,
-                   item.confianca, features.v_mean, features.v_max, features.glow_score)
-            if key == self._last:
-                continue
-            self._last = key
-            observation = "; ".join(item.motivos) or "Classificação pela referência e métricas."
-            values = (item.id, f"({item.centro_x}, {item.centro_y})", item.status,
-                      f"{item.confianca:.1%}", features.v_mean, features.v_max,
-                      features.glow_score, observation)
-            self.insertRow(0)
-            for column, value in enumerate(values):
-                self.setItem(0, column, QTableWidgetItem(str(value)))
-            # Limite de apresentação; não é persistência de produção.
-            if self.rowCount() > 500:
-                self.removeRow(self.rowCount() - 1)
+def dashboard_verdict_style(state):
+    """Engineering-only full-width judgment strip; no decision logic."""
+    background, border, foreground = {
+        "NA": ("#343A43", "#626B77", "#E3E7EC"),
+        "OK": ("#14532D", "#22C55E", "#DCFCE7"),
+        "NG": ("#7F1D1D", "#EF4444", "#FEE2E2"),
+    }[state]
+    return (f"background-color: {background}; color: {foreground}; "
+            f"border: 1px solid {border}; border-radius: 5px; "
+            "font-size: 20px; font-weight: 700; padding: 3px;")

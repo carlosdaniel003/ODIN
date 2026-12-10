@@ -29,15 +29,12 @@ from src.platform.windows_camera_handoff import (
 
 
 def preferred_camera_index(candidates, platform):
-    """Auto-select only a unique preferred candidate; OpenCV exposes no bus ID."""
+    """Linux: unique device. Windows: explicit user preference for index zero."""
     indices = sorted(candidates)
     if platform.startswith("linux"):
         return indices[0] if len(indices) == 1 else None
     if platform.startswith("win"):
-        # Typical Windows notebook: integrated camera index 0, USB index 1+.
-        # A numeric index alone cannot prove physical USB/external identity.
-        external_candidates = [index for index in indices if index > 0]
-        return external_candidates[0] if len(external_candidates) == 1 else None
+        return 0 if 0 in candidates else None
     return None
 
 
@@ -228,6 +225,10 @@ class CameraController(QObject):
                 index, backend, resolution = values
                 self.candidates[index] = (backend, resolution)
                 self.candidate_found.emit(index, backend, resolution)
+                if self._automatic and sys.platform.startswith("win") and index == 0:
+                    self._automatic = False
+                    self.choose(index)
+                    return
                 self._status("Selecione a câmera pelo preview.")
             elif kind == "concluida":
                 if self._automatic:

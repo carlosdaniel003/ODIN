@@ -99,15 +99,16 @@ class DashboardParityTests(unittest.TestCase):
         self.assertIs(frame, window._frame)
         self.wait_aux(window)
 
-    def test_history_uses_actual_optical_features(self):
-        from src.ui.qt.dashboard_widgets import LedHistory
-        table = LedHistory()
-        self.addCleanup(table.close)
-        item = SimpleNamespace(id="LED_001", status="ACESO", centro_x=40, centro_y=30,
-                               raio=6, confianca=.9, motivos=["Referência"],
-                               features=SimpleNamespace(v_mean=160, v_max=220, glow_score=.8))
-        table.append_results([item, item])
-        self.assertEqual(1, table.rowCount())
-        self.assertEqual("LED_001", table.item(0, 0).text())
-        self.assertEqual("160", table.item(0, 4).text())
-        self.assertEqual("Referência", table.item(0, 7).text())
+    def test_verdict_strip_and_compact_log(self):
+        window = self.make_window()
+        self.assertEqual("NO AGUARDO", window.verdict.text())
+        self.assertIn("#343A43", window.verdict.styleSheet())
+        for state, text, color in (("OK", "APROVADO", "#14532D"),
+                                   ("NG", "REPROVADO", "#7F1D1D")):
+            window._set_dashboard_verdict(state)
+            self.assertEqual(text, window.verdict.text())
+            self.assertIn(color, window.verdict.styleSheet())
+        window._reset_verdict()
+        self.assertEqual("NO AGUARDO", window.verdict.text())
+        self.assertLessEqual(window.log.maximumHeight(), 64)
+        self.assertFalse(hasattr(window, "led_history"))

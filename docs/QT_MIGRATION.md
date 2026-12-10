@@ -190,6 +190,27 @@ Reteste automatizado e físico pendentes.
   Havendo ambiguidade, mantém seletor. Handoff e serviço permanecem únicos.
 - Reteste físico e automatizado pendentes. Não altera julgamento F2/F3.
 
+### Revisão da interação — preferência explícita do usuário
+
+- Windows: índice 0 é a preferência e confirma a escolha assim que a
+  prévia válida é encontrada; o handoff continua aguardando release e
+  assentamento. Se não encontrar índice 0, mantém seleção manual.
+- Selecionar/mover: roda redimensiona ROI selecionada, Ctrl+roda amplia
+  imagem. Círculo altera raio em 1 px; segmentos/polígonos escalam em
+  proporção, sem alterar centro/ângulo. Limites físicos validados.
+- Ponto a ponto: fechar próximo ao primeiro vértice (18 px de tela,
+  tolerância legada), mínimo 3 vértices. ESC cancela o desenho pendente
+  antes de atuar na tela cheia. Sem botões de fechamento, cancelamento
+  ou redimensionamento.
+- Lupa: ampliação real ajustável 2–8× (padrão 4×), independente do raio
+  da máscara, pixels originais e mira no cursor.
+- Dashboard: elimina tabela de histórico da sessão e seus resíduos.
+  Faixa inferior cinza/verde/vermelha consome diretamente o veredito
+  do motor (NO AGUARDO/APROVADO/REPROVADO). Log compacto no painel
+  lateral, mantém botão de copiar. Área principal e quatro visões
+  auxiliares ocupam espaço restante.
+- Sem mudança nos motores ou regras F2/F3; testes e reteste físico pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
