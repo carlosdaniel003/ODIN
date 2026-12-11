@@ -154,6 +154,65 @@ class QtPersistenceTests(unittest.TestCase):
         self.assertTrue(page.tracking.isChecked())
         self.assertFalse(page.save_results.isChecked())
 
+    def test_live_camera_preview_apply_restore_and_disconnection(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from PySide6.QtWidgets import QMessageBox
+
+        class Camera:
+            index = 0
+            pending = False
+            stopped = False
+            def __init__(self, settings):
+                self.settings = dict(settings)
+            def live_control_context(self):
+                return {"settings": dict(self.settings), "status": {}, "values": {}, "pending": self.pending}
+            def apply_live_controls(self, updates):
+                changed = any(self.settings.get(k) != v for k, v in updates.items())
+                self.settings.update(updates)
+                return changed
+            def stop(self):
+                self.stopped = True
+
+        self.session.save_camera_settings({"brightness_enabled": False, "brightness": 0})
+        before = self.repo.carregar_configuracao_estrita()
+        camera = Camera(self.session.camera_settings())
+        page = SettingsPage(self.session, image_converter=qimage_from_bgr, camera_controller=camera)
+        self.addCleanup(page.close)
+        page.start(None, None, False)
+        page.navigation.setCurrentRow(0)
+        self.assertFalse(page.rotation.isEnabled())
+        self.assertTrue(page.apply_camera.isEnabled())
+        enabled, value = page.advanced["brightness"]
+        enabled.setChecked(True)
+        value.setValue(30)
+        self.assertTrue(page._apply_camera())
+        self.assertFalse(page.can_leave())
+        snapshot = SimpleNamespace(estado="conectada", frame=np.zeros((80, 100, 3), dtype=np.uint8),
+                                   resolucao=(100, 80), fps_real=20, formato_real="MJPG", mensagem="ok")
+        page._last_camera_preview = 0
+        page.update_camera_snapshot(snapshot)
+        self.assertFalse(page.camera_preview.pixmap().isNull())
+        page._restore_camera()
+        page._last_camera_preview = 0
+        page.update_camera_snapshot(snapshot)
+        self.assertTrue(page.can_leave())
+        self.assertFalse(camera.settings["brightness_enabled"])
+        self.assertEqual(before, self.repo.carregar_configuracao_estrita())
+        enabled.setChecked(True)
+        value.setValue(40)
+        page._apply_camera()
+        page._last_camera_preview = 0
+        page.update_camera_snapshot(SimpleNamespace(estado="desconectada", mensagem="sem sinal"))
+        self.assertFalse(page.stop_camera.isHidden())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page._discard_and_stop_camera()
+        self.assertTrue(camera.stopped)
+        self.assertTrue(page.can_leave())
+        self.assertEqual(before, self.repo.carregar_configuracao_estrita())
+
     def test_production_preferences_atomic_failure(self):
         self.session.save_production_settings(automatic=False, tracking=False, save_results=True)
         before = self.repo.carregar_configuracao_estrita()

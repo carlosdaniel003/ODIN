@@ -244,6 +244,10 @@ class SettingsPage(QWidget):
         self.restore_camera = QPushButton("Restaurar valores anteriores")
         self.restore_camera.clicked.connect(self._restore_camera)
         form.addWidget(self.restore_camera)
+        self.stop_camera = QPushButton("Descartar ajustes temporários e parar câmera")
+        self.stop_camera.clicked.connect(self._discard_and_stop_camera)
+        self.stop_camera.hide()
+        form.addWidget(self.stop_camera)
         self.save_camera = QPushButton("Salvar configuração de câmera")
         self.save_camera.clicked.connect(self._save_camera)
         form.addWidget(self.save_camera)
@@ -320,6 +324,7 @@ class SettingsPage(QWidget):
         self.save_camera.setEnabled(camera_idle or context is not None)
         self.apply_camera.setEnabled(context is not None)
         self.restore_camera.setEnabled(False)
+        self.stop_camera.hide()
         self.camera_notice.setText(
             "Parâmetros aplicados na próxima conexão." if camera_idle else
             "Aplique os ajustes para ver o efeito; salve ou restaure antes de sair. FPS, formato e rotação exigem câmera parada."
@@ -574,7 +579,9 @@ class SettingsPage(QWidget):
             self.apply_camera.setEnabled(False)
             self.save_camera.setEnabled(False)
             self.restore_camera.setEnabled(False)
+            self.stop_camera.setVisible(self.camera_dirty or self.camera_waiting)
             return
+        self.stop_camera.hide()
         if snapshot.frame is not None:
             image = self.convert(snapshot.frame).scaled(QSize(480, 260), Qt.AspectRatioMode.KeepAspectRatio,
                                                         Qt.TransformationMode.SmoothTransformation)
@@ -615,6 +622,18 @@ class SettingsPage(QWidget):
         self.apply_camera.setEnabled(not self.camera_waiting)
         self.save_camera.setEnabled(not self.camera_waiting)
         self.restore_camera.setEnabled(self.camera_dirty and not self.camera_waiting)
+
+    def _discard_and_stop_camera(self):
+        if not self.camera_live or self.camera_controller is None:
+            return
+        if QMessageBox.question(self, "Câmera indisponível",
+                                "Parar a captura sem gravar ajustes temporários? "
+                                "Na próxima conexão serão solicitadas as configurações salvas."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        self.camera_dirty = False
+        self.camera_waiting = False
+        self.camera_controller.stop()
 
     def _apply_camera(self):
         if not self.camera_live or self.camera_original is None:
