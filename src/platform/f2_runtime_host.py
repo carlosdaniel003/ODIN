@@ -147,6 +147,27 @@ class F2RuntimeHost(
             log_error=self.ultimo_erro_log_producao, completed_at=momento,
         )
 
+    def recover_capture(self):
+        """Invalidate transient evidence only; retain the inspected-board latch."""
+        self.camera_frame_atual = None
+        self.camera_ultimo_frame_id = None
+        self._f2_tracking_reset_runtime()
+        self._f2_tracking_analysis_raw_frame = None
+        self._f2_tracking_analysis_frame_id = None
+        self._f2_tracking_analysis_rois = ()
+        self._f2_auto_last_analysis_s = 0.0
+        self._f2_auto_last_frame_id = None
+        self._f2_auto_last_states = {}
+        self._f2_auto_last_raw_states = {}
+        self._f2_auto_cycle.trigger_on_frames = 0
+        self._f2_auto_latch.off_frames = 0
+        self._f2_auto_reference_empty_frames = 0
+        self._f2_auto_reset_quick_empty_evidence()
+        self._f2_auto_new_board_off_frames = 0
+        self._f2_auto_new_board_gap_frames = 0
+        self._f2_auto_visual_removal.previous_frame = None
+        self._f2_auto_visual_removal.confirmation_frames = 0
+
     def step(self, frame, frame_id, *, manual=False):
         if not self.operacao_ativa:
             return

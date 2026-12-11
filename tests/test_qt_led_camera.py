@@ -334,6 +334,21 @@ class QtLedCameraTests(unittest.TestCase):
         self.assertEqual(["capture-owner"],owners)
         self.assertIsNone(service._capture)
 
+    def test_linux_capture_worker_retries_exception_without_second_owner(self):
+        from unittest.mock import patch
+        from src.platform.threaded_camera_service import ThreadedDesktopCameraService
+        service = ThreadedDesktopCameraService(indice_camera=0, largura=160, altura=120, fps=20)
+        service._linux_owner_release = True
+        service._ativo = True
+        with patch("src.platform.threaded_camera_service.sys.platform", "linux"), \
+             patch.object(service, "_loop_captura", side_effect=[RuntimeError("driver"), None]) as loop, \
+             patch.object(service._stop_event, "wait", return_value=False), \
+             self.assertLogs("src.platform.threaded_camera_service", level="ERROR"):
+            service._run_capture_worker()
+        self.assertEqual(2, loop.call_count)
+        self.assertEqual(service.ESTADO_DESCONECTADA, service.obter_snapshot().estado)
+        self.assertIsNone(service.obter_snapshot().frame)
+
     def test_cancel_does_not_start_service(self):
         from src.ui.qt.camera_controller import CameraController
 

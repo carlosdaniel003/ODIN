@@ -108,6 +108,78 @@ class F2ValidationTests(unittest.TestCase):
             self.assertEqual(2, host.operacao_total)
             self.assertEqual(2, len(host.production_log_repository.obter_ultimas_inspecoes()))
 
+    def test_capture_gap_keeps_session_and_inspected_board_latch(self):
+        from types import SimpleNamespace
+        from src.platform.f2_board_presence_references import F2BoardPresenceReferenceController
+        from src.core.operation_engine import OperationEngine, OperationResult
+
+        session = self.validation(automatic=True)
+        fake = OperationResult(True, (), (SimpleNamespace(id="LED_001", status="ACESO"),), .01)
+        with patch.object(F2BoardPresenceReferenceController, "ready", new_callable=PropertyMock, return_value=True), \
+             patch.object(F2BoardPresenceReferenceController, "classify", return_value=("present", {"present": .01, "empty": .2})) as presence, \
+             patch.object(OperationEngine, "analyze", return_value=fake):
+            session.step(self.on, 1, False)
+            host = session.host
+            def step(fid, recovering=False):
+                host._f2_auto_last_analysis_s = 0
+                if host._operacao_resultado_after_id is not None:
+                    host._operacao_resultado_after_id = 0
+                return session.step(self.on, fid, False, recovering=recovering)
+            for i in range(2, 10):
+                step(i)
+            self.assertEqual(1, host.operacao_total)
+            host._f2_auto_quick_empty_seen = True
+            host._f2_auto_reference_empty_frames = 1
+            with patch.object(host, "_f2_tracking_reset_runtime", wraps=host._f2_tracking_reset_runtime) as reset:
+                _, active = step(10, recovering=True)
+                self.assertTrue(active)
+                reset.assert_called_once()
+            self.assertIs(session.host, host)
+            self.assertTrue(host._f2_auto_cycle.waiting_removal)
+            self.assertFalse(host._f2_auto_quick_empty_seen)
+            for i in range(11, 20):
+                step(i)
+            self.assertEqual(1, host.operacao_total)
+            presence.return_value = ("empty", {"present": .2, "empty": .01})
+            for i in range(20, 25):
+                step(i)
+            presence.return_value = ("present", {"present": .01, "empty": .2})
+            for i in range(25, 34):
+                step(i)
+            self.assertEqual(2, host.operacao_total)
+            self.assertEqual(2, len(host.production_log_repository.obter_ultimas_inspecoes()))
+
+    def test_qt_camera_gap_does_not_finish_f2_and_submits_fresh_frame(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from src.ui.qt.main_window import MainWindow
+        session = self.validation()
+        window = SimpleNamespace(
+            _f2_session=session, _f2_stop_requested=False, _f2_recovery_pending=False,
+            _f2_manual_pending=True, _f2_last_frame_id=1, _f2_last_capture_at=0,
+            _job=None, _pool=Mock(), f2_page=Mock(), log=Mock(),
+            stop_f2_validation=Mock(), _f2_frame_completed=Mock(), _f2_frame_failed=Mock(),
+        )
+        window._pool.activeThreadCount.return_value = 0
+        window._f2_capture_interrupted = lambda message: MainWindow._f2_capture_interrupted(window, message)
+        MainWindow._submit_f2_frame(window, SimpleNamespace(estado="conectada", frame=None))
+        self.assertTrue(window._f2_recovery_pending)
+        for state in ("estabilizando", "desconectada", "conectando"):
+            MainWindow._submit_f2_frame(window, SimpleNamespace(estado=state, frame=None))
+        MainWindow._submit_f2_frame(window, SimpleNamespace(estado="conectada", frame=self.on[:40], frame_id=2))
+        self.assertIs(window._f2_session, session)
+        self.assertTrue(window._f2_recovery_pending)
+        window.stop_f2_validation.assert_not_called()
+        window._pool.start.assert_not_called()
+        window.f2_page.show_camera_interruption.assert_called_once()
+        MainWindow._submit_f2_frame(window, SimpleNamespace(estado="conectada", frame=self.on, frame_id=3))
+        job = window._pool.start.call_args.args[0]
+        self.assertIs(job.session, session)
+        self.assertTrue(job.recovering)
+        self.assertFalse(job.manual)
+        self.assertFalse(window._f2_recovery_pending)
+        self.assertEqual(3, job.frame_id)
+
     def test_ng_saving_uses_explicit_validation_repository(self):
         from src.infra.result_repository import ResultRepository
         from src.ui.qt.f2_validation import ValidationSession

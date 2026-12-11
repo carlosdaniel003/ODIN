@@ -261,6 +261,8 @@ class MainWindow(QMainWindow):
         self._f2_manual_pending = False
         self._f2_stop_requested = False
         self._f2_last_frame_id = None
+        self._f2_recovery_pending = False
+        self._f2_last_capture_at = None
         self._f2_leave_requested = False
         self._startup_f2_pending = False
         self._startup_f2_preparing = False
@@ -804,11 +806,15 @@ class MainWindow(QMainWindow):
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self._f2_last_frame_id = None
+        self._f2_recovery_pending = False
+        self._f2_last_capture_at = time.monotonic()
         self.f2_page.set_validation_active(True)
         self.f2_page.show_preparing("Aguardando novo frame para iniciar o motor F2.")
 
     def request_f2_inspection(self):
-        if self._f2_session is not None and not self._f2_stop_requested:
+        if (self._f2_session is not None and not self._f2_stop_requested
+                and not self._f2_recovery_pending
+                and not getattr(self._job, "recovering", False)):
             # No máximo um pedido pendente; o próximo frame novo será usado.
             self._f2_manual_pending = True
 
@@ -824,6 +830,8 @@ class MainWindow(QMainWindow):
 
     def _finish_f2_validation(self):
         self._f2_session = None
+        self._f2_recovery_pending = False
+        self._f2_last_capture_at = None
         self._f2_waiting_camera = False
         self._f2_stop_requested = False
         self._f2_manual_pending = False
@@ -837,25 +845,50 @@ class MainWindow(QMainWindow):
     def _submit_f2_frame(self, snapshot):
         if self._f2_session is None or self._f2_stop_requested:
             return
+        now = time.monotonic()
+        frame = snapshot.frame
         if snapshot.estado != "conectada":
-            self.stop_f2_validation()
-            self.f2_page.clear_preview("Câmera desconectada. Reinicie a validação após reconectar.")
+            self._f2_capture_interrupted("Câmera indisponível · aguardando reconexão automática.")
             return
+        if frame is None:
+            if self._f2_last_capture_at is not None and now - self._f2_last_capture_at >= 2.0:
+                self._f2_capture_interrupted("Sem novos frames · aguardando recuperação da câmera.")
+            return
+        if not getattr(frame, "size", 0) or tuple(frame.shape[:2][::-1]) != self._f2_session.inputs[1]:
+            self._f2_capture_interrupted("Frame incompatível · aguardando resolução mestre.")
+            return
+        self._f2_last_capture_at = now
         if (self._job is not None or self._pool.activeThreadCount()
-                or snapshot.frame is None or snapshot.frame_id == self._f2_last_frame_id):
+                or snapshot.frame_id == self._f2_last_frame_id):
             return
         self._f2_last_frame_id = snapshot.frame_id
-        job = F2FrameJob(self._f2_session, snapshot.frame, snapshot.frame_id, self._f2_manual_pending)
+        recovering = self._f2_recovery_pending
+        job = F2FrameJob(self._f2_session, frame, snapshot.frame_id, self._f2_manual_pending,
+                         recovering=recovering)
+        self._f2_recovery_pending = False
         self._f2_manual_pending = False
         job.signals.completed.connect(self._f2_frame_completed)
         job.signals.failed.connect(self._f2_frame_failed)
         self._job = job
         self._pool.start(job)
 
+    def _f2_capture_interrupted(self, message):
+        # Keep the session and its physical removal latch. A missing frame
+        # is not evidence of an empty fixture, and must never rearm a plate.
+        if not self._f2_recovery_pending:
+            self._f2_recovery_pending = True
+            self._f2_manual_pending = False
+            self.log.appendPlainText("F2: " + message)
+            self.f2_page.show_camera_interruption(message)
+
     @Slot(object)
     def _f2_frame_completed(self, payload):
         events, active = payload
+        recovering = getattr(self._job, "recovering", False)
         self._job = None
+        if recovering and not self._f2_recovery_pending and active:
+            self.f2_page.resume_camera()
+            self.log.appendPlainText("F2: captura retomada; sessão preservada.")
         for name, args, kwargs in events:
             if name == "set_history":
                 self._show_production_history(*args, **kwargs)
@@ -865,10 +898,19 @@ class MainWindow(QMainWindow):
                 self.f2_page.history_error(*args, **kwargs)
                 self._show_production_history(self._production_records, note="Falha ao registrar: " + str(args[0]))
             else:
-                getattr(self.f2_page, name)(*args, **kwargs)
+                try:
+                    getattr(self.f2_page, name)(*args, **kwargs)
+                except Exception as exc:
+                    # Rendering a completed batch must not terminate or replay
+                    # the canonical inspection, including persisted results.
+                    self.log.appendPlainText("Apresentação F2: " + str(exc))
         if self._f2_stop_requested or not active:
             self._finish_f2_validation()
         else:
+            if self._f2_recovery_pending:
+                # A job already in flight may finish after the camera fails.
+                # Keep its real records but do not present the camera as ready.
+                self.f2_page.show_camera_interruption("Câmera indisponível · aguardando novo frame válido.")
             self._complete_startup_f2(True)
 
     @Slot(str)

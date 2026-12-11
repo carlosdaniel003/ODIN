@@ -724,6 +724,22 @@ Sem mudança no fluxo Tk/Windows, nas regras F2/F3 ou nos parâmetros
 de calibração. Driver bloqueado pode ainda impedir liberação; reteste
 físico e tempos são necessários antes de nova alteração de algoritmo.
 
+### Continuidade F2 após interrupção de câmera — 11/12/2026
+
+Relato Linux: tela piscou e o rastreamento/automático só retornou após
+reabrir. O consumidor Qt encerrava a sessão F2 em qualquer snapshot não
+conectado, inclusive durante estabilização/reconexão do serviço. A sessão
+permanece ativa; frames ausentes ou incompatíveis não são julgados. A
+retomada usa o mesmo host no pool existente e invalida apenas pose e
+evidências temporais parciais, preservando contadores, histórico e a trava
+da placa já julgada até retirada física confirmada. O worker de captura
+Qt/Linux tenta novamente após exceção inesperada, com release pelo mesmo
+proprietário e espera limitada, sem abrir dispositivo em paralelo. Ausência
+de novos frames por 2 s é sinalizada; driver bloqueado indefinidamente não
+é forçado a liberar em outra thread. Erros fatais de calibração/inspeção
+continuam explícitos. Sem promoção da validação Qt a produção industrial.
+Testes de regressão adicionados; CI e reteste físico pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

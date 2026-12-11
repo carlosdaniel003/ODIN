@@ -107,7 +107,7 @@ class ValidationSession:
         self.port = PresentationBatch()
         self.host = None
 
-    def step(self, frame, frame_id, manual):
+    def step(self, frame, frame_id, manual, *, recovering=False):
         if self.host is None:
             log = ProductionLogRepository(self.directory / "log_producao.txt")
             self.host = F2RuntimeHost(
@@ -116,6 +116,8 @@ class ValidationSession:
                 automatic=self.automatic, tracking=self.tracking,
                 result_repository=self.result_repository,
             )
+        if recovering:
+            self.host.recover_capture()
         self.host.step(frame, frame_id, manual=manual)
         if self.automatic:
             # Publish the existing removal latch; do not infer physical state
@@ -130,17 +132,18 @@ class _Signals(QObject):
 
 
 class F2FrameJob(QRunnable):
-    def __init__(self, session, frame, frame_id, manual):
+    def __init__(self, session, frame, frame_id, manual, *, recovering=False):
         super().__init__()
         self.session = session
         self.frame = frame
         self.frame_id = frame_id
         self.manual = manual
+        self.recovering = recovering
         self.signals = _Signals()
 
     def run(self):
         try:
-            result = self.session.step(self.frame, self.frame_id, self.manual)
+            result = self.session.step(self.frame, self.frame_id, self.manual, recovering=self.recovering)
         except Exception as exc:
             self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
             return

@@ -206,6 +206,21 @@ class F2OperationPage(QWidget):
                 "analyzed_ng": "PLACA ANALISADA · RETIRE A PLACA"}.get(status, text)
         self.board_status.setText(text if enabled else "MODO MANUAL")
 
+    def show_camera_interruption(self, message):
+        # Previous pixels/result are historical, not a current inspection.
+        self._set_status("NO AGUARDO", message)
+        self.board_status.setText("INSPEÇÃO TEMPORARIAMENTE INDISPONÍVEL")
+
+    def resume_camera(self):
+        if self._cycle_hold and self._last_result_ok is not None:
+            is_ok = self._last_result_ok
+            self._set_status("APROVADO" if is_ok else "REPROVADO",
+                             "Último resultado · retire a placa para prosseguir.",
+                             "OK" if is_ok else "NG")
+        else:
+            self.show_preparing("Câmera recuperada · aguardando análise.")
+        self.board_status.setText("RASTREAMENTO / PRESENÇA EM ATUALIZAÇÃO")
+
     def show_preparing(self, detail="Preparando câmera e parâmetros"):
         self._set_status("NO AGUARDO", detail)
 

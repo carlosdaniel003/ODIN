@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 import math
+import logging
 import sys
 import threading
 import time
@@ -74,7 +75,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
             "Procurando câmera disponível...",
         )
         self._capture_thread = threading.Thread(
-            target=self._loop_captura,
+            target=self._run_capture_worker,
             name="odin-camera-capture",
             daemon=True,
         )
@@ -416,15 +417,47 @@ class ThreadedDesktopCameraService(DesktopCameraService):
             time.monotonic() + self.ATRASO_TROCA_BACKEND_S
         )
         self._reiniciar_estado_fluxo()
-        estado = (
-            self.ESTADO_CONECTADA
-            if self._ultimo_frame is not None
-            else self.ESTADO_ESTABILIZANDO
-        )
-        self._definir_estado(
-            estado,
-            f"{motivo} Alternando pipeline da câmera...",
-        )
+        if getattr(self, "_linux_owner_release", False):
+            # Qt/Linux must not publish a pre-reconnect frame as current.
+            with self._frame_condition:
+                self._ultimo_frame = None
+                self._estado = self.ESTADO_ESTABILIZANDO
+                self._mensagem = f"{motivo} Alternando pipeline da câmera..."
+                self._frame_condition.notify_all()
+        else:
+            estado = (
+                self.ESTADO_CONECTADA
+                if self._ultimo_frame is not None
+                else self.ESTADO_ESTABILIZANDO
+            )
+            self._definir_estado(
+                estado,
+                f"{motivo} Alternando pipeline da câmera...",
+            )
+
+    def _run_capture_worker(self) -> None:
+        # Qt/Linux keeps a single capture owner even if an unexpected
+        # exception escapes the read/processing loop.
+        while self._ativo and not self._stop_event.is_set():
+            try:
+                self._loop_captura()
+                return
+            except Exception:
+                if not (sys.platform.startswith("linux") and getattr(self, "_linux_owner_release", False)):
+                    raise
+                logging.getLogger(__name__).exception("Falha no worker de captura Linux")
+                if self._stop_event.is_set() or not self._ativo:
+                    return
+                # _loop_captura's finally has already released the device.
+                with self._frame_condition:
+                    self._ultimo_frame = None
+                    self._estado = self.ESTADO_DESCONECTADA
+                    self._mensagem = "Falha de captura. Reconectando automaticamente..."
+                    self._frame_condition.notify_all()
+                self._reiniciar_estado_fluxo()
+                self._proxima_reconexao_em = time.monotonic() + max(1.0, self.intervalo_reconexao_s)
+                if self._stop_event.wait(1.0):
+                    return
 
     def _loop_captura(self) -> None:
         try:
