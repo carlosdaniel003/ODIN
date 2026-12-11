@@ -135,7 +135,7 @@ class SettingsPage(QWidget):
             for index in range(MAX_REFERENCIAS_POR_ESTADO):
                 card = ReferenceCard(f"Referência {index + 1}", "Configurar referência")
                 card.action.setCheckable(True)
-                card.clicked.connect(lambda kind=kind, index=index: self._select_reference(kind, index))
+                card.clicked.connect(lambda kind=kind, index=index: self._configure_reference(kind, index))
                 card.removed.connect(lambda kind=kind, index=index: self._remove_card(kind, index))
                 self.optical_cards[kind, index] = card
                 cards.addWidget(card, 1)
@@ -171,7 +171,7 @@ class SettingsPage(QWidget):
         fields.addRow("Estado real", self.kind)
         fields.addRow("Tudo?", self.scope)
         form.addLayout(fields)
-        self.add = QPushButton("Capturar nova referência")
+        self.add = QPushButton("Salvar nova referência")
         self.add.clicked.connect(lambda: self._capture())
         form.addWidget(self.add)
         self.replace = QPushButton("Substituir referência selecionada")
@@ -180,6 +180,10 @@ class SettingsPage(QWidget):
         self.edit_crop = QPushButton("Editar máscara / recorte")
         self.edit_crop.clicked.connect(self._edit_crop)
         form.addWidget(self.edit_crop)
+        self.load_saved_source = QPushButton("Abrir original da referência salva")
+        self.load_saved_source.clicked.connect(self._load_reference_source)
+        self.load_saved_source.setEnabled(False)
+        form.addWidget(self.load_saved_source)
         self.move_scope = QPushButton("Aplicar alteração de Tudo?")
         self.move_scope.clicked.connect(self._move_scope)
         form.addWidget(self.move_scope)
@@ -428,7 +432,7 @@ class SettingsPage(QWidget):
 
     def _latest_frame(self):
         frame = self.frame_provider() if self.frame_provider is not None else None
-        if frame is None:
+        if frame is None or not getattr(frame, "size", 0):
             raise ValueError("Nenhum frame atual da câmera. Conecte a câmera ou importe uma foto.")
         return frame
 
@@ -558,7 +562,23 @@ class SettingsPage(QWidget):
         self.replace.setEnabled(False)
         self.remove.setEnabled(False)
         self.move_scope.setEnabled(False)
+        self.load_saved_source.setEnabled(False)
         self.edit_crop.setEnabled(self.frame is not None)
+
+    def _configure_reference(self, kind, index):
+        self._select_reference(kind, index)
+        # Do not retain a previous slot's snapshot if the camera is unavailable.
+        self._set_source(None, None, "Aguardando foto atual.")
+        self._capture_source()
+        parent = self.canvas.parentWidget()
+        while parent is not None and not isinstance(parent, QScrollArea):
+            parent = parent.parentWidget()
+        if parent is not None:
+            parent.ensureWidgetVisible(self.reference_selection)
+        if self.frame is not None:
+            self.status.setText("Frame atual capturado. Ajuste a máscara, escolha Tudo? e salve a referência.")
+        else:
+            self.source_status.setText("Câmera indisponível. Carregue uma foto ou abra o original salvo.")
 
     def _select_reference(self, kind, index):
         entries = self.session.draft.references.get(kind, [])
@@ -572,6 +592,7 @@ class SettingsPage(QWidget):
             self.replace.setEnabled(False)
             self.remove.setEnabled(False)
             self.move_scope.setEnabled(False)
+            self.load_saved_source.setEnabled(False)
             self.status.setText("Capture ou importe uma foto e selecione/edite a máscara.")
             self.source_status.setFocus()
             return
@@ -585,7 +606,8 @@ class SettingsPage(QWidget):
         self.replace.setEnabled(self.add.isEnabled())
         self.remove.setEnabled(bool(self.session.draft.name))
         self.move_scope.setEnabled(True)
-        self.edit_crop.setEnabled(True)
+        self.load_saved_source.setEnabled(True)
+        self.edit_crop.setEnabled(self.frame is not None)
 
     def _remove_card(self, kind, index):
         self._select_reference(kind, index)
@@ -606,21 +628,30 @@ class SettingsPage(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
 
+    def _load_reference_source(self):
+        if self.selected_reference is None:
+            return
+        try:
+            frame, roi = self.session.reference_source(*self.selected_reference)
+            self._set_source(frame, self.convert(frame), "Original salvo · ajuste a máscara e substitua para gravar.")
+            self._set_crop_roi(roi)
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _set_crop_roi(self, roi):
+        self.rois = [roi]
+        self.roi.blockSignals(True)
+        self.roi.clear()
+        self.roi.addItem(roi.id)
+        self.roi.blockSignals(False)
+        self._show_roi(0)
+        self.add.setEnabled(bool(self.session.draft.name))
+        self.replace.setEnabled(self.selected_reference is not None and self.add.isEnabled())
+
     def _edit_crop(self):
         try:
             frame = self.frame
             rois = self.rois
-            if self.selected_reference is not None:
-                try:
-                    frame, roi = self.session.reference_source(*self.selected_reference)
-                    rois = [roi]
-                except ValueError as exc:
-                    self.status.setText(str(exc))
-                    if frame is None:
-                        return
-                    # Legacy data can only be replaced by a new explicit source.
-                    if QMessageBox.question(self, "Editar recorte", str(exc) + " Usar a foto atualmente aberta?") != QMessageBox.StandardButton.Yes:
-                        return
             if frame is None:
                 raise ValueError("Capture ou importe uma fotografia primeiro.")
             dialog = QDialog(self)
@@ -647,14 +678,7 @@ class SettingsPage(QWidget):
             dialog.exec()
             if result:
                 self._set_source(frame, self.convert(frame), "Recorte editado · salve a referência para confirmar.")
-                self.rois = result
-                self.roi.blockSignals(True)
-                self.roi.clear()
-                self.roi.addItem(result[0].id)
-                self.roi.blockSignals(False)
-                self._show_roi(0)
-                self.add.setEnabled(bool(self.session.draft.name))
-                self.replace.setEnabled(self.selected_reference is not None and self.add.isEnabled())
+                self._set_crop_roi(result[0])
             dialog.deleteLater()
         except Exception as exc:
             self.status.setText(str(exc))

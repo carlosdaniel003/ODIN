@@ -436,6 +436,23 @@ por frame após cadastro. CI das três etapas anteriores aprovada em
 Windows/Linux (48784625217 para etapa 3); novos testes/validação física
 pendentes.
 
+### Editor compacto de contorno e captura óptica
+
+A tela Desenhar placa usa a mesma linguagem visual de Selecionar LEDs:
+canvas principal, toolbar vetorial de fotos e desenho, lupa, um botão
+Salvar e ajustes angulares avançados recolhidos. Clique/arraste no
+vértice seleciona o ponto em distância de tela; arraste fora dos pontos
+move o conjunto. Enter fecha, Ctrl+A seleciona todos, Ctrl+S salva;
+setas, roda e pan permanecem. Não muda geometria persistida nem algoritmo.
+Configurar referência agora seleciona o slot e solicita snapshot atual
+do serviço canônico no clique, deslocando a área rolável até o recorte.
+Se a câmera não responde, limpa o snapshot anterior e bloqueia gravação
+até nova fonte válida. Abrir original salvo é ação separada; editar
+recorte utiliza a fonte efetivamente selecionada, nunca a substitui
+silenciosamente pelo original antigo. Sem novo timer/worker.
+CI anterior da resolução mestre aprovada (48786710406); reteste visual
+e novos testes pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

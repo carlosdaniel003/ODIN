@@ -273,6 +273,9 @@ def odin_icon(symbol: str, size: int = 15, *, accent: str = "#43c7ef"):
             for y in (10, 14, 18):
                 line(3, y, 7, y)
                 line(17, y, 21, y)
+        elif symbol == "close":
+            line(5, 5, 19, 19)
+            line(19, 5, 5, 19)
         elif symbol == "camera":
             painter.drawRoundedRect(QRectF(3, 7, 18, 13), 2, 2)
             painter.drawEllipse(QRectF(8, 9, 8, 8))

@@ -21,6 +21,7 @@ from src.platform.f2_tracking_orientation_references import (
     F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada, _compor_esquerda,
 )
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
+from src.ui.qt.odin_theme import odin_icon
 from src.ui.qt.dashboard_widgets import ImageViewer, paint_guides
 from PySide6.QtGui import QPixmap
 from src.ui.qt.f2_calibration import F2Calibration, points_of
@@ -48,7 +49,7 @@ class F2CalibrationPage(QWidget):
         self.shape_drag = None
         self._last_loupe = None
         layout = QVBoxLayout(self)
-        page_heading(layout, "CALIBRAÇÃO F2 · ENGENHARIA", self._leave)
+        page_heading(layout, "DESENHAR PLACA · CONTORNO E ORIENTAÇÃO", self._leave)
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
         self.canvas.image_clicked.connect(self._click)
@@ -83,22 +84,20 @@ class F2CalibrationPage(QWidget):
         self.photo_status = QLabel()
         self.photo_status.setWordWrap(True)
         controls.addWidget(self.photo_status)
-        self._button(controls, "Abrir foto salva", self._load_saved)
-        self._button(controls, "Capturar foto atual da câmera", self._use_snapshot)
-        self._button(controls, "Ampliar foto", self._enlarge)
-        self._button(controls, "Ajustar zoom", self.canvas.reset_zoom)
-        self._button(controls, "Importar foto", self._import_file)
-        self._button(controls, "Salvar foto neste slot", self._save_photo)
-        self._button(controls, "× Remover foto do slot", self._remove_photo)
+        photo_tools = QHBoxLayout()
+        self._tool(photo_tools, "camera", "Capturar frame atual", self._use_snapshot)
+        self._tool(photo_tools, "image", "Carregar imagem", self._import_file)
+        self._tool(photo_tools, "expand", "Ampliar foto", self._enlarge)
+        self._tool(photo_tools, "target", "Ajustar zoom", self.canvas.reset_zoom)
+        self._tool(photo_tools, "close", "Remover foto", self._remove_photo)
+        controls.addLayout(photo_tools)
         self.shape_controls = QFrame()
-        shape_layout = QVBoxLayout(self.shape_controls)
+        shape_layout = QHBoxLayout(self.shape_controls)
         shape_layout.setContentsMargins(0, 0, 0, 0)
-        self._button(shape_layout, "Desenhar / editar placa", self._draw_shape)
-        self._button(shape_layout, "Novo contorno ponto a ponto", self._new_shape)
-        self._button(shape_layout, "Desfazer último vértice", self._undo_point)
-        self._button(shape_layout, "Fechar contorno", self._close_shape)
-        self._button(shape_layout, "Salvar contorno fechado", self._save_shape)
-        self._button(shape_layout, "Cancelar desenho / recarregar", self._load_saved)
+        self.draw_tool = self._tool(shape_layout, "polygon", "Novo contorno ponto a ponto", self._new_shape, checkable=True)
+        self.move_tool = self._tool(shape_layout, "move", "Selecionar / mover", self._select_move_tool, checkable=True)
+        self._tool(shape_layout, "back", "Desfazer último vértice (Ctrl+Z)", self._undo_point)
+        self._tool(shape_layout, "refresh", "Cancelar e recarregar", self._load_saved)
         controls.addWidget(self.shape_controls)
         self.vertex_controls = QFrame()
         vertex_layout = QVBoxLayout(self.vertex_controls)
@@ -131,11 +130,31 @@ class F2CalibrationPage(QWidget):
                               ("Girar (°)", self.angle), ("Escala", self.scale)):
             form.addRow(label, widget)
         form_layout.addLayout(form)
-        self._button(form_layout, "Aplicar ajuste", self._adjust)
-        self._button(form_layout, "Restaurar orientação nominal", self._reset_orientation)
-        self._button(form_layout, "Cancelar ajustes / recarregar", self._load_saved)
-        self._button(form_layout, "Confirmar alinhamento e salvar", self._save_orientation)
+        adjustment_tools = QHBoxLayout()
+        self._tool(adjustment_tools, "save", "Aplicar ajuste numérico", self._adjust)
+        self._tool(adjustment_tools, "refresh", "Restaurar orientação nominal", self._reset_orientation)
+        form_layout.addLayout(adjustment_tools)
+        self.advanced_toggle = QPushButton("Ajustes avançados")
+        self.advanced_toggle.setCheckable(True)
+        self.advanced_toggle.toggled.connect(self.adjustments.setVisible)
+        controls.addWidget(self.advanced_toggle)
         controls.addWidget(self.adjustments)
+        self.save_action = QPushButton(odin_icon("save", 18), "Salvar")
+        self.save_action.setObjectName("primaryAction")
+        self.save_action.clicked.connect(self._save_current)
+        controls.addWidget(self.save_action)
+        self.help = QLabel("Clique nos vértices · arraste para mover\nRoda: zoom · botão central: pan\nSetas: 1 px · Ctrl+A: todos\nEnter: fechar · Ctrl+S: salvar")
+        self.help.setObjectName("hint")
+        self.help.setWordWrap(True)
+        controls.addWidget(self.help)
+        self._shortcuts = []
+        for key, callback in (("Ctrl+A", self._select_all), ("Return", self._close_shape),
+                              ("Enter", self._close_shape), ("Ctrl+S", self._save_current)):
+            shortcut = QShortcut(QKeySequence(key), self.canvas)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(callback)
+            self._shortcuts.append(shortcut)
         self.status = QLabel()
         self.status.setWordWrap(True)
         controls.addWidget(self.status)
@@ -143,17 +162,54 @@ class F2CalibrationPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(side)
-        scroll.setMinimumWidth(300)
+        scroll.setMinimumWidth(240)
+        scroll.setMaximumWidth(305)
         row.addWidget(scroll, 1)
         layout.addLayout(row, 1)
         self.adjustments.hide()
+        self.advanced_toggle.hide()
         self.vertex_controls.hide()
 
     @staticmethod
-    def _button(layout, title, callback):
-        button = QPushButton(title)
+    def _tool(layout, symbol, title, callback, *, checkable=False):
+        button = QPushButton(odin_icon(symbol, 22), "")
+        button.setObjectName("roiTool")
+        button.setToolTip(title)
+        button.setAccessibleName(title)
+        button.setCheckable(checkable)
+        button.setMinimumHeight(40)
         button.clicked.connect(lambda checked=False: callback())
         layout.addWidget(button)
+        return button
+
+    def _sync_tools(self):
+        self.draw_tool.setChecked(self.drawing and not self.shape_closed)
+        self.move_tool.setChecked(self.drawing and self.shape_closed)
+        self.save_action.setEnabled(self.frame is not None and (
+            self.path is None or self.matrix is not None or (self.drawing and self.shape_closed)))
+
+    def _select_move_tool(self):
+        if self.drawing and not self.shape_closed and self.points:
+            self._close_shape()
+        elif not self.drawing:
+            self._draw_shape()
+        self._sync_tools()
+
+    def _select_all(self):
+        if self.matrix is not None or (self.drawing and self.shape_closed):
+            self.shape_vertex.setCurrentIndex(0)
+            self.canvas.setFocus()
+
+    def _save_current(self):
+        if self.path is None:
+            self._save_photo()
+        elif self.matrix is not None:
+            self._save_orientation()
+        elif self.drawing and self.shape_closed:
+            self._save_shape()
+        else:
+            self.status.setText("Desenhe e feche o contorno antes de salvar.")
+        self._sync_tools()
 
     @staticmethod
     def _spin(low, high, value, step):
@@ -195,8 +251,12 @@ class F2CalibrationPage(QWidget):
         self.canvas.drag_enabled = False
         self._drag_end()
         self.canvas.clear_image()
+        self.advanced_toggle.setChecked(False)
+        self.advanced_toggle.hide()
         self.adjustments.hide()
         self.photo_status.clear()
+        self.photo_status.setToolTip("")
+        self._sync_tools()
         self.dx.setValue(0)
         self.dy.setValue(0)
         self.angle.setValue(0)
@@ -216,13 +276,14 @@ class F2CalibrationPage(QWidget):
             self.frame = self.calibration.load(slot)
             self.path = entry["image_path"]
             self.canvas.set_image(self.convert(self.frame))
-            self.photo_status.setText("Foto cadastrada · " + self.path)
+            self.photo_status.setText("Foto cadastrada")
+            self.photo_status.setToolTip(self.path)
             if slot in F2_ORIENTATION_SLOTS:
                 self.matrix, self.points, self.stamp = self.calibration.orientation(slot)
                 _, _, self._orientation_project = self.calibration.context()
                 self._shape_vertices()
                 self.vertex_controls.show()
-                self.adjustments.show()
+                self.advanced_toggle.show()
                 self.canvas.drag_enabled = True
                 self._render_orientation()
                 self.canvas.setFocus()
@@ -237,6 +298,8 @@ class F2CalibrationPage(QWidget):
                 self.status.setText("Foto do suporte vazio cadastrada.")
         except Exception as exc:
             self.status.setText(str(exc))
+        finally:
+            self._sync_tools()
 
     def _use_frame(self, frame):
         self.calibration.validate_image(frame)
@@ -245,6 +308,7 @@ class F2CalibrationPage(QWidget):
         self.canvas.set_image(self.convert(frame))
         self.photo_status.setText("Foto ainda não gravada.")
         self.status.setText("Confirme o estado físico e salve a foto no slot selecionado.")
+        self._sync_tools()
 
     def _use_snapshot(self):
         try:
@@ -304,7 +368,8 @@ class F2CalibrationPage(QWidget):
             self._render_shape()
             self.canvas.drag_enabled = True
             self.canvas.setFocus()
-            self.status.setText("Contorno compartilhado carregado. Selecione todos ou um vértice; arraste ou use as setas.")
+            self.status.setText("Arraste um vértice ou o contorno inteiro. Ctrl+A seleciona todos.")
+            self._sync_tools()
         except Exception as exc:
             self.status.setText(str(exc))
 
@@ -320,7 +385,8 @@ class F2CalibrationPage(QWidget):
         self.vertex_controls.show()
         self._render_shape()
         self.canvas.setFocus()
-        self.status.setText("Clique nos vértices em ordem. Clique no primeiro para fechar. Roda: zoom.")
+        self.status.setText("Clique nos vértices em ordem. Clique no primeiro ou Enter para fechar.")
+        self._sync_tools()
 
     def _shape_vertices(self):
         self.shape_vertex.blockSignals(True)
@@ -361,7 +427,8 @@ class F2CalibrationPage(QWidget):
         self._shape_vertices()
         self._render_shape()
         self.canvas.setFocus()
-        self.status.setText("Contorno fechado. Selecione todos ou um vértice para mover com mouse/setas; salve ao concluir.")
+        self.status.setText("Contorno fechado. Arraste um vértice ou o conjunto; salve ao concluir.")
+        self._sync_tools()
 
     def _click(self, x, y):
         if self.drawing and not self.shape_closed:
@@ -468,8 +535,15 @@ class F2CalibrationPage(QWidget):
 
     def _drag_start(self, x, y):
         if self.matrix is not None or (self.drawing and self.shape_closed):
-            self.shape_drag = (x, y, list(map(tuple, self.points)),
-                               self.shape_vertex.currentData(),
+            # Hit test in screen pixels, independent of camera/zoom resolution.
+            click = self.canvas.mapFromScene(QPointF(x, y))
+            positions = [self.canvas.mapFromScene(QPointF(float(px),float(py))) for px,py in self.points]
+            distances = [math.hypot(pos.x()-click.x(), pos.y()-click.y()) for pos in positions]
+            vertex = min(range(len(distances)), key=distances.__getitem__) if distances else -1
+            if vertex < 0 or distances[vertex] > 10:
+                vertex = -1
+            self.shape_vertex.setCurrentIndex(vertex+1)
+            self.shape_drag = (x, y, list(map(tuple, self.points)), vertex,
                                self.matrix.copy() if self.matrix is not None else None)
 
     def _drag_move(self, x, y):
