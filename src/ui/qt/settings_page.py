@@ -102,7 +102,7 @@ class SettingsPage(QWidget):
         self.contour_card = ReferenceCard("Contorno canônico · 0°", "Editar contorno")
         self.contour_slot = "board_on"
         self.contour_card.clicked.connect(lambda: self.draw_board.emit(self.contour_slot))
-        self._presence_actions(self.contour_card, lambda: self.contour_slot)
+        self._board_photo_actions(self.contour_card, lambda: self.contour_slot)
         summary = QHBoxLayout()
         summary.addWidget(self.project_card, 1)
         summary.addWidget(self.contour_card, 1)
@@ -120,10 +120,11 @@ class SettingsPage(QWidget):
                         card.clicked.connect(lambda slot=slot: self._capture_board_photo(slot))
                     else:
                         card.clicked.connect(lambda slot=slot: self.draw_board.emit(slot))
-                    self._presence_actions(card, lambda slot=slot: slot, capture=slot != "empty_support")
+                    self._board_photo_actions(card, lambda slot=slot: slot, capture=slot != "empty_support")
                 else:
-                    card = ReferenceCard(title, "Abrir referência")
+                    card = ReferenceCard(title, "Desenhar placa")
                     card.clicked.connect(lambda slot=slot: self.calibration.emit(slot))
+                    self._board_photo_actions(card, lambda slot=slot: slot)
                 self.board_cards[slot] = card
                 cards.addWidget(card, 1)
             layout.addLayout(cards)
@@ -188,7 +189,7 @@ class SettingsPage(QWidget):
         form.addStretch(1)
         layout.addLayout(row)
 
-    def _presence_actions(self, card, slot_provider, *, capture=True):
+    def _board_photo_actions(self, card, slot_provider, *, capture=True):
         if capture:
             button = QPushButton("Capturar frame")
             button.clicked.connect(lambda checked=False: self._capture_board_photo(slot_provider()))
@@ -216,7 +217,9 @@ class SettingsPage(QWidget):
         self.f2_calibration.save_photo(slot, frame)
         self.refresh_board_gallery()
         self.changed.emit()
-        self.status.setText("Fotografia de presença atualizada. Contorno compartilhado preservado.")
+        self.status.setText("Fotografia angular atualizada. Desenhe/alinhe a placa e confirme a calibração."
+                            if slot in F2_ORIENTATION_SLOTS else
+                            "Fotografia de presença atualizada. Contorno compartilhado preservado.")
 
     def _remove_board_photo(self, slot):
         if QMessageBox.question(self, "Remover fotografia",
@@ -508,11 +511,16 @@ class SettingsPage(QWidget):
                             status = "Geometria inválida · revisar"
                     else:
                         status = "Calibração pendente"
+                        if shape is not None:
+                            try:
+                                matrix, points, _ = self.f2_calibration.orientation(slot)
+                                guides = self.f2_calibration.preview_orientation(matrix, points, saved=saved)
+                            except (ValueError, TypeError):
+                                pass
                 elif slot != "empty_support":
                     guides = ([shape] if shape else []) + saved.rois
                 card.set_photo(path, status, rois=guides, resolution=saved.resolution)
-                if slot in F2_BOARD_REF_SLOTS:
-                    card.remove.show()
+                card.remove.show()
             self.contour_slot = ("board_off" if not entries.get("board_on", {}).get("image_path")
                                  and entries.get("board_off", {}).get("image_path") else "board_on")
             path = entries.get(self.contour_slot, {}).get("image_path")

@@ -402,6 +402,23 @@ de julgamento. Etapa 3 (edição das orientações) não iniciada.
 CI da etapa 1 aprovada em Windows/Linux (48783365215); CI e reteste físico
 da etapa 2 pendentes.
 
+### Referências — orientações reais F2 (etapa 3)
+
+Os três slots de 90°, 180° e 270° passam a oferecer captura direta,
+importação, ampliação, X para remover e Desenhar placa. Não há slot 360°.
+O editor reaproveita a seleção Todos os vértices / Vértice N, lupa 2–8×,
+zoom/pan e atalhos da etapa 2. Movimento do conjunto compõe translação
+na matriz canônico → referência e leva os LEDs junto; correção de um
+vértice preserva matriz e demais vértices, conforme contrato local.
+Rascunho nominal pode ser ajustado até caber na imagem; gravação exige
+todos os limites e carimbo canônico válidos. Restaurar nominal/cancelar
+não grava. Geometria base lida uma vez ao abrir a foto, sem I/O de
+configuração por movimento do mouse; confirmação revalida via repositório.
+Nenhuma mudança no rastreador ou julgamento F2/F3. CI da etapa 2 aprovada
+em ambos sistemas (48784119947). Novos testes cobrem os três slots,
+movimento coletivo/local, lupa, persistência e remoção independente.
+CI e reteste físico da etapa 3 pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

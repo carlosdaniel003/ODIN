@@ -286,6 +286,65 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.assertTrue(page.shape_controls.isHidden())
         self.assertFalse(page.drawing)
 
+    def test_orientation_cards_capture_and_editor_shared_controls(self):
+        import numpy as np
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.f2_calibration_page import F2CalibrationPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from src.platform.f2_tracking_orientation_references import F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada
+        from PySide6.QtWidgets import QMessageBox
+        photo = self.cal.save_photo("board_on", self.frame)
+        self.cal.save_shape("board_on", self.outline, photo["image_path"])
+        _, stamp = self.cal.shape()
+        page = SettingsPage(self.session, lambda: self.frame, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(self.frame, qimage_from_bgr(self.frame), False)
+        self.assertEqual(3, len(F2_ORIENTATION_SLOTS))
+        editor = F2CalibrationPage(self.session, qimage_from_bgr)
+        self.addCleanup(editor.close)
+        for slot in F2_ORIENTATION_SLOTS:
+            with self.subTest(slot=slot):
+                page._capture_board_photo(slot)
+                entry = self.cal.entries()[slot]
+                self.assertFalse(referencia_orientacao_calibrada(entry, stamp))
+                self.assertTrue(page.board_cards[slot].enlarge.isEnabled())
+                self.assertFalse(page.board_cards[slot].remove.isHidden())
+                editor.start(self.frame, slot)
+                self.assertFalse(editor.vertex_controls.isHidden())
+                self.assertTrue(editor.shape_controls.isHidden())
+                points = np.asarray(editor.points).copy()
+                matrix = editor.matrix.copy()
+                with patch.object(self.cal.repository, "carregar_configuracao_estrita", side_effect=AssertionError("unexpected I/O during edit")):
+                    editor._shape_shortcuts[1].activated.emit()
+                    np.testing.assert_allclose(editor.points, points + (1,0))
+                    np.testing.assert_allclose(editor.matrix[:,2], matrix[:,2]+(1,0))
+                    editor.shape_vertex.setCurrentIndex(1)
+                    before = np.asarray(editor.points).copy()
+                    moved_matrix = editor.matrix.copy()
+                    editor._nudge_shape(0,-1)
+                    np.testing.assert_allclose(editor.points[0], before[0]+(0,-1))
+                    np.testing.assert_allclose(editor.points[1:], before[1:])
+                    np.testing.assert_allclose(editor.matrix, moved_matrix)
+                    editor._drag_start(*editor.points[0])
+                    x,y = editor.points[0]
+                    editor._drag_move(x+1,y)
+                    editor._drag_end()
+                    np.testing.assert_allclose(editor.points[0], before[0]+(1,-1))
+                    editor._update_loupe(*editor.points[0])
+                    self.assertFalse(editor.loupe.pixmap().isNull())
+                expected = np.asarray(editor.points).copy()
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    editor._save_orientation()
+                self.assertTrue(referencia_orientacao_calibrada(self.cal.entries()[slot], stamp))
+                np.testing.assert_allclose(editor.points, expected)
+                page.refresh_board_gallery()
+                self.assertEqual("Calibrada", page.board_cards[slot].status.text())
+        self.assertEqual(stamp, self.cal.shape()[1])
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.board_cards["orientation_90"].remove.click()
+        self.assertFalse(self.cal.entries()["orientation_90"].get("image_path"))
+        self.assertTrue(referencia_orientacao_calibrada(self.cal.entries()["orientation_180"],stamp))
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

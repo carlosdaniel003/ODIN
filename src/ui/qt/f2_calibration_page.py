@@ -36,9 +36,7 @@ class F2CalibrationPage(QWidget):
         self.calibration = F2Calibration(session)
         self.convert = image_converter
         self.frame_provider = frame_provider
-        self.drag_origin = None
-        self.drag_matrix = None
-        self.drag_points = None
+        self._orientation_project = None
         self.snapshot = None
         self.frame = None
         self.path = None
@@ -99,24 +97,29 @@ class F2CalibrationPage(QWidget):
         self._button(shape_layout, "Novo contorno ponto a ponto", self._new_shape)
         self._button(shape_layout, "Desfazer último vértice", self._undo_point)
         self._button(shape_layout, "Fechar contorno", self._close_shape)
+        self._button(shape_layout, "Salvar contorno fechado", self._save_shape)
+        self._button(shape_layout, "Cancelar desenho / recarregar", self._load_saved)
+        controls.addWidget(self.shape_controls)
+        self.vertex_controls = QFrame()
+        vertex_layout = QVBoxLayout(self.vertex_controls)
+        vertex_layout.setContentsMargins(0, 0, 0, 0)
         self.shape_vertex = QComboBox()
         self.shape_vertex.addItem("Todos os vértices", -1)
         self.shape_vertex.currentIndexChanged.connect(self._shape_selection_changed)
-        shape_layout.addWidget(self.shape_vertex)
+        vertex_layout.addWidget(QLabel("Seleção para mover · mouse / setas"))
+        vertex_layout.addWidget(self.shape_vertex)
         self.loupe = QLabel("Lupa de precisão")
         self.loupe.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.loupe.setFixedSize(190,190)
         self.loupe.setObjectName("image")
-        shape_layout.addWidget(self.loupe, alignment=Qt.AlignmentFlag.AlignHCenter)
+        vertex_layout.addWidget(self.loupe, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.loupe_zoom = QSpinBox()
         self.loupe_zoom.setRange(2,8)
         self.loupe_zoom.setValue(4)
         self.loupe_zoom.setSuffix("×")
         self.loupe_zoom.valueChanged.connect(self._refresh_loupe)
-        shape_layout.addWidget(self.loupe_zoom)
-        self._button(shape_layout, "Salvar contorno fechado", self._save_shape)
-        self._button(shape_layout, "Cancelar desenho / recarregar", self._load_saved)
-        controls.addWidget(self.shape_controls)
+        vertex_layout.addWidget(self.loupe_zoom)
+        controls.addWidget(self.vertex_controls)
         self.adjustments = QFrame()
         form_layout = QVBoxLayout(self.adjustments)
         form = QFormLayout()
@@ -129,11 +132,8 @@ class F2CalibrationPage(QWidget):
             form.addRow(label, widget)
         form_layout.addLayout(form)
         self._button(form_layout, "Aplicar ajuste", self._adjust)
-        self.vertex = QComboBox()
-        self.vertex.addItem("Sem edição de vértice", -1)
-        self.vertex.currentIndexChanged.connect(self._vertex_selected)
-        form_layout.addWidget(QLabel("Vértice local (selecione e clique na foto)"))
-        form_layout.addWidget(self.vertex)
+        self._button(form_layout, "Restaurar orientação nominal", self._reset_orientation)
+        self._button(form_layout, "Cancelar ajustes / recarregar", self._load_saved)
         self._button(form_layout, "Confirmar alinhamento e salvar", self._save_orientation)
         controls.addWidget(self.adjustments)
         self.status = QLabel()
@@ -147,6 +147,7 @@ class F2CalibrationPage(QWidget):
         row.addWidget(scroll, 1)
         layout.addLayout(row, 1)
         self.adjustments.hide()
+        self.vertex_controls.hide()
 
     @staticmethod
     def _button(layout, title, callback):
@@ -184,10 +185,12 @@ class F2CalibrationPage(QWidget):
         self.path = None
         self.matrix = None
         self.stamp = None
+        self._orientation_project = None
         self.points = []
         self.drawing = False
         self.shape_closed = False
         self.shape_drag = None
+        self.vertex_controls.hide()
         self._clear_loupe()
         self.canvas.drag_enabled = False
         self._drag_end()
@@ -216,15 +219,13 @@ class F2CalibrationPage(QWidget):
             self.photo_status.setText("Foto cadastrada · " + self.path)
             if slot in F2_ORIENTATION_SLOTS:
                 self.matrix, self.points, self.stamp = self.calibration.orientation(slot)
-                self.vertex.blockSignals(True)
-                self.vertex.clear()
-                self.vertex.addItem("Sem edição de vértice", -1)
-                for i in range(len(self.points)):
-                    self.vertex.addItem(f"Vértice {i + 1}", i)
-                self.vertex.blockSignals(False)
+                _, _, self._orientation_project = self.calibration.context()
+                self._shape_vertices()
+                self.vertex_controls.show()
                 self.adjustments.show()
                 self.canvas.drag_enabled = True
                 self._render_orientation()
+                self.canvas.setFocus()
                 calibrated = referencia_orientacao_calibrada(entry, self.stamp)
                 self.status.setText("Calibrada." if calibrated else "Pendente. Ajuste contorno e LEDs e confirme o alinhamento.")
             elif slot in F2_BOARD_SHAPE_ALLOWED_SLOTS:
@@ -299,6 +300,7 @@ class F2CalibrationPage(QWidget):
             self.shape_closed = True
             self.points = [tuple(map(float, point)) for point in points_of(shape)]
             self._shape_vertices()
+            self.vertex_controls.show()
             self._render_shape()
             self.canvas.drag_enabled = True
             self.canvas.setFocus()
@@ -315,6 +317,7 @@ class F2CalibrationPage(QWidget):
         self.canvas.drag_enabled = False
         self.points = []
         self._shape_vertices()
+        self.vertex_controls.show()
         self._render_shape()
         self.canvas.setFocus()
         self.status.setText("Clique nos vértices em ordem. Clique no primeiro para fechar. Roda: zoom.")
@@ -333,7 +336,10 @@ class F2CalibrationPage(QWidget):
         self._refresh_loupe()
 
     def _shape_selection_changed(self, *_):
-        if self.drawing and self.shape_closed:
+        if self.matrix is not None:
+            self._render_orientation()
+            self.canvas.setFocus()
+        elif self.drawing and self.shape_closed:
             self._render_shape()
             self.canvas.setFocus()
 
@@ -368,9 +374,6 @@ class F2CalibrationPage(QWidget):
             if not self.points or self.points[-1] != (x,y):
                 self.points.append((x, y))
                 self._render_shape()
-        elif self.matrix is not None and self.vertex.currentData() is not None and self.vertex.currentData() >= 0:
-            self.points[self.vertex.currentData()] = (x, y)
-            self._render_orientation()
 
     def _undo_point(self):
         if self.drawing and self.points and not self.shape_closed:
@@ -389,7 +392,7 @@ class F2CalibrationPage(QWidget):
             self._update_loupe(previous[1], previous[2])
 
     def _update_loupe(self, x, y):
-        if not self.drawing or self.frame is None or self.canvas._image is None:
+        if (not self.drawing and self.matrix is None) or self.frame is None or self.canvas._image is None:
             return
         now = time.monotonic()
         if self._last_loupe and now - self._last_loupe[0] < .035:
@@ -410,7 +413,7 @@ class F2CalibrationPage(QWidget):
         painter.setPen(QPen(QColor("#FACC15"),2))
         if len(vertices)>1:
             polygon = QPolygonF(vertices)
-            if self.shape_closed:
+            if self.shape_closed or self.matrix is not None:
                 painter.drawPolygon(polygon)
             else:
                 painter.drawPolyline(polygon)
@@ -434,7 +437,11 @@ class F2CalibrationPage(QWidget):
         self._render_shape()
 
     def _nudge_shape(self, dx, dy):
-        if self.drawing and self.shape_closed and self.shape_drag is None:
+        if self.shape_drag is not None:
+            return
+        if self.matrix is not None:
+            self._move_orientation(self.points, self.matrix, dx, dy, self.shape_vertex.currentData())
+        elif self.drawing and self.shape_closed:
             self._move_shape(self.points, dx, dy, self.shape_vertex.currentData())
 
     def _enlarge(self):
@@ -444,7 +451,9 @@ class F2CalibrationPage(QWidget):
             pixmap = QPixmap.fromImage(self.convert(self.frame))
             rois = []
             if self.matrix is not None:
-                rois = self.calibration.preview_orientation(self.matrix, self.points)
+                rois = self._orientation_guides(self.matrix, self.points)
+            elif self.drawing and self.shape_closed:
+                rois = [criar_segmento_livre_por_pontos(self.points, "F2_BOARD_SHAPE")]
             elif self.path is not None and not self.drawing and self.slot.currentData() in F2_BOARD_SHAPE_ALLOWED_SLOTS:
                 shape, _ = self.calibration.shape()
                 _, _, saved = self.calibration.context()
@@ -458,41 +467,80 @@ class F2CalibrationPage(QWidget):
             self.status.setText(str(exc))
 
     def _drag_start(self, x, y):
-        if self.drawing and self.shape_closed:
-            self.shape_drag = (x, y, list(self.points), self.shape_vertex.currentData())
-            return
-        if self.matrix is None:
-            return
-        vertex = self.vertex.currentData()
-        if vertex is not None and vertex >= 0:
-            self._click(x, y)
-            return
-        self.drag_origin = (x, y)
-        self.drag_matrix = self.matrix.copy()
-        self.drag_points = np.asarray(self.points).copy()
+        if self.matrix is not None or (self.drawing and self.shape_closed):
+            self.shape_drag = (x, y, list(map(tuple, self.points)),
+                               self.shape_vertex.currentData(),
+                               self.matrix.copy() if self.matrix is not None else None)
 
     def _drag_move(self, x, y):
-        if self.shape_drag is not None:
-            sx, sy, points, vertex = self.shape_drag
+        if self.shape_drag is None:
+            return
+        sx, sy, points, vertex, matrix = self.shape_drag
+        if matrix is None:
             self._move_shape(points, x-sx, y-sy, vertex)
-            return
-        if self.matrix is None:
-            return
-        if not (0 <= x < self.frame.shape[1] and 0 <= y < self.frame.shape[0]):
-            return
-        vertex = self.vertex.currentData()
-        if vertex is not None and vertex >= 0:
-            self._click(x, y)
-        elif self.drag_origin is not None:
-            dx, dy = x - self.drag_origin[0], y - self.drag_origin[1]
-            adjustment = np.array([[1, 0, dx], [0, 1, dy]], dtype=np.float32)
-            self.matrix = _compor_esquerda(adjustment, self.drag_matrix)
-            self.points = transformar_pontos_rastreamento_f2(self.drag_points, adjustment)
-            self._render_orientation()
+        else:
+            self._move_orientation(points, matrix, x-sx, y-sy, vertex)
 
     def _drag_end(self):
         self.shape_drag = None
-        self.drag_origin = self.drag_matrix = self.drag_points = None
+
+    def _orientation_guides(self, matrix, points):
+        return self.calibration.preview_orientation(matrix, points, saved=self._orientation_project)
+
+    def _orientation_in_bounds(self, matrix, points):
+        try:
+            rois = self._orientation_guides(matrix, points)
+            return (len(rois) == len(self._orientation_project.rois)+1
+                    and all(roi_dentro_imagem(roi, self.frame.shape[1], self.frame.shape[0])
+                            for roi in rois))
+        except (ValueError, TypeError):
+            return False
+
+    def _apply_orientation_draft(self, matrix, points):
+        try:
+            # A nominal orientation can begin outside the frame. Keep draft
+            # adjustment possible until it fits, but do not move a valid draft
+            # beyond the bounds or accept an invalid polygon.
+            criar_segmento_livre_por_pontos(points, "F2_BOARD_SHAPE")
+            valid = self._orientation_in_bounds(matrix, points)
+            if not valid and self._orientation_in_bounds(self.matrix, self.points):
+                raise ValueError("Movimento fora dos limites da foto.")
+        except (ValueError, TypeError) as exc:
+            self.status.setText(str(exc))
+            return False
+        self.matrix = np.asarray(matrix, dtype=np.float32)
+        self.points = np.asarray(points, dtype=np.float32)
+        self._render_orientation()
+        self.status.setText("Ajuste no rascunho · confirme para salvar." if valid else
+                            "Ajuste pendente · contorno ou LEDs fora da imagem.")
+        return True
+
+    def _move_orientation(self, original, matrix, dx, dy, vertex):
+        points = np.asarray(original, dtype=np.float32).copy()
+        if vertex == -1:
+            adjustment = np.array([[1,0,dx],[0,1,dy]], dtype=np.float32)
+            self._apply_orientation_draft(_compor_esquerda(adjustment, matrix),
+                                          transformar_pontos_rastreamento_f2(points, adjustment))
+        elif 0 <= vertex < len(points):
+            points[vertex] += (dx,dy)
+            self._apply_orientation_draft(matrix, points)
+
+    def _reset_orientation(self):
+        if self.matrix is None:
+            return
+        try:
+            from src.platform.f2_tracking_orientation_references import matriz_nominal_contorno_f2
+            shape, stamp = self.calibration.shape()
+            if shape is None or stamp != self.stamp:
+                raise ValueError("Contorno base alterado. Reabra a calibração.")
+            self.matrix = matriz_nominal_contorno_f2(shape, self.slot.currentData())
+            self.points = transformar_pontos_rastreamento_f2(points_of(shape), self.matrix)
+            self._shape_vertices()
+            self._render_orientation()
+            self.canvas.setFocus()
+            self.status.setText("Orientação nominal restaurada no rascunho.")
+        except Exception as exc:
+            self.status.setText(str(exc))
 
     def _save_shape(self):
         if not self.drawing or not self.shape_closed:
@@ -506,15 +554,12 @@ class F2CalibrationPage(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
 
-    def _vertex_selected(self, *_):
-        if self.matrix is not None:
-            self._render_orientation()
-
     def _render_orientation(self):
         try:
-            rois = self.calibration.preview_orientation(self.matrix, self.points)
-            self.canvas.show_rois(rois, selected=0, draft_points=self.points,
-                                  number_points=True, selected_vertex=self.vertex.currentData())
+            rois = self._orientation_guides(self.matrix, self.points)
+            self.canvas.show_rois(rois[1:], draft_points=self.points,
+                                  number_points=True, selected_vertex=self.shape_vertex.currentData(), closed=True)
+            self._refresh_loupe()
         except Exception as exc:
             self.status.setText(str(exc))
 
@@ -524,16 +569,22 @@ class F2CalibrationPage(QWidget):
         center = tuple(map(float, np.mean(self.points, axis=0)))
         adjustment = cv2.getRotationMatrix2D(center, self.angle.value(), self.scale.value())
         adjustment[:, 2] += (self.dx.value(), self.dy.value())
-        self.matrix = _compor_esquerda(adjustment, self.matrix)
-        self.points = transformar_pontos_rastreamento_f2(self.points, adjustment)
+        if not self._apply_orientation_draft(_compor_esquerda(adjustment, self.matrix),
+                                             transformar_pontos_rastreamento_f2(self.points, adjustment)):
+            return
         self.dx.setValue(0)
         self.dy.setValue(0)
         self.angle.setValue(0)
         self.scale.setValue(1)
-        self._render_orientation()
+        self.canvas.setFocus()
 
     def _save_orientation(self):
-        if self.matrix is None or not self._confirm("As máscaras dos LEDs e o contorno estão alinhados com a fotografia física?"):
+        if self.matrix is None:
+            return
+        if not self._orientation_in_bounds(self.matrix, self.points):
+            self.status.setText("Contorno ou LEDs fora da imagem. Ajuste antes de salvar.")
+            return
+        if not self._confirm("As máscaras dos LEDs e o contorno estão alinhados com a fotografia física?"):
             return
         try:
             self.calibration.save_orientation(self.slot.currentData(), self.matrix, self.points, self.path, self.stamp)

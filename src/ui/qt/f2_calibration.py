@@ -166,8 +166,11 @@ class F2Calibration:
             points = np.asarray(local, dtype=np.float32)
         return matrix, points, stamp
 
-    def preview_orientation(self, matrix, points):
-        _, _, saved = self.context()
+    def preview_orientation(self, matrix, points, *, saved=None):
+        # The editor passes its immutable session geometry to avoid config I/O
+        # at mouse-move frequency. Persistence always reloads/validates context.
+        if saved is None:
+            _, _, saved = self.context()
         board = criar_segmento_livre_por_pontos(points, "F2_BOARD_SHAPE")
         leds = transformar_rois_para_frame_atual_f2(saved.rois, matrix, *saved.resolution)
         return [board, *leds]
@@ -189,7 +192,7 @@ class F2Calibration:
         width, height = saved.resolution
         if np.any(points < 0) or np.any(points[:, 0] >= width) or np.any(points[:, 1] >= height):
             raise ValueError("Vértice do contorno fora da imagem.")
-        rois = self.preview_orientation(matrix, points)
+        rois = self.preview_orientation(matrix, points, saved=saved)
         if len(rois) != len(saved.rois) + 1 or any(not roi_dentro_imagem(roi, *saved.resolution) for roi in rois):
             raise ValueError("Contorno ou máscara fora dos limites da foto.")
         entry.update(canonical_to_reference=matrix.tolist(), calibrated=True,
