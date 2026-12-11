@@ -185,6 +185,42 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.assertTrue(page.project_card.enlarge.isEnabled())
         self.assertFalse(page.board_cards["empty_support"].enlarge.isEnabled())
 
+    def test_main_photo_direct_capture_and_empty_project(self):
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from src.platform.led_project_preview_store import localizar_arquivo_preview_projeto_led
+        from src.infra.image_io import carregar_imagem_opencv
+        from PySide6.QtWidgets import QMessageBox
+        self.session.use_project(self.session.create_project("VAZIO"))
+        frame = self.frame.copy()
+        frame[:] = 87
+        page = SettingsPage(self.session, lambda: frame, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(None, None, False)
+        with patch.object(QMessageBox, "question", side_effect=AssertionError("confirmation not expected")):
+            page._capture_project_photo()
+        path = localizar_arquivo_preview_projeto_led(self.repo, "VAZIO")
+        self.assertIsNotNone(path)
+        self.assertEqual(87, int(carregar_imagem_opencv(path)[0,0,0]))
+        self.assertTrue(page.project_card.enlarge.isEnabled())
+        self.assertIsNone(self.session.read_project("VAZIO").resolution)
+        self.assertEqual([], self.session.read_project("VAZIO").rois)
+
+    def test_reference_original_and_scope_roundtrip(self):
+        roi = self.session.draft.rois[0]
+        self.session.capture_reference(self.frame, roi, "on", "project")
+        sample = self.session.draft.references["on"][0]["sample"]
+        self.assertTrue(Path(sample["source_image_path"]).exists())
+        frame, restored = self.session.reference_source("on", "project", 0)
+        self.assertEqual(self.frame.shape, frame.shape)
+        self.assertEqual(roi.to_dict(), restored.to_dict())
+        self.session.move_reference_scope("on", "project", 0)
+        global_entry = self.session.draft.references["on"][0]
+        self.assertEqual("global", global_entry["scope"])
+        self.assertEqual(sample, global_entry["sample"])
+        self.session.move_reference_scope("on", "global", 0)
+        self.assertEqual("project", self.session.draft.references["on"][0]["scope"])
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

@@ -11,7 +11,7 @@ from uuid import uuid4
 import cv2
 
 from src.core.feature_extractor import extrair_features_selecao
-from src.infra.image_io import salvar_imagem_opencv
+from src.infra.image_io import salvar_imagem_opencv, carregar_imagem_opencv
 from src.platform.led_project_preview_store import definir_preview_projeto_led
 
 from src.core.operation_engine import OperationEngine
@@ -36,7 +36,7 @@ from src.platform.reference_project_sets import agregar_features_referencias
 from src.platform.reference_capture import recortar_referencia_roi
 from src.platform.reference_project_store import (
     obter_referencias_ativas, TIPOS_REFERENCIA, salvar_amostra_referencia,
-    sincronizar_espelho_legado, escrever_configuracao, remover_amostra_referencia,
+    sincronizar_espelho_legado, escrever_configuracao, remover_amostra_referencia, mover_escopo_referencia,
 )
 
 
@@ -209,14 +209,16 @@ class EngineeringSession:
         return name
 
     def save_project_preview(self, frame):
-        self.draft.validate_frame(frame)
+        if frame is None or not getattr(frame, "size", 0):
+            raise ValueError("Nenhuma fotografia válida.")
         cfg = self._strict_config()
         name = self.draft.name
         if not name or not self._raw_project(cfg, name):
             raise ValueError("Carregue um projeto salvo.")
         saved = self.read_project(name)
-        if saved.resolution is None or self._signature(saved) != self._signature(self.draft):
-            raise ValueError("Salve as ROIs e a resolução mestre antes de atualizar a foto.")
+        # A foto de apresentação não grava nem recalibra geometria.
+        # Quando existe resolução mestre, não apresentar guias incompatíveis.
+        saved.validate_frame(frame)
         directory = Path(self.repository.config_file).parent / "led_project_previews"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"preview_qt_{uuid4().hex}.png"
@@ -233,7 +235,8 @@ class EngineeringSession:
     def capture_reference(self, frame, roi, kind, scope="project", index=None):
         if kind not in TIPOS_REFERENCIA or scope not in ("project", "global"):
             raise ValueError("Tipo ou escopo de referência inválido.")
-        self.draft.validate_frame(frame)
+        if frame is None or not getattr(frame, "size", 0):
+            raise ValueError("Nenhuma fotografia válida.")
         if not roi_dentro_imagem(roi, *resolution_of(frame)):
             raise ValueError("ROI de referência fora da imagem.")
         cfg = self._strict_config()
@@ -245,7 +248,9 @@ class EngineeringSession:
             raise ValueError("Não foi possível recortar a referência.")
         identifier = uuid4().hex
         path = Path(self.repository.config_file).parent / f"reference_qt_{identifier}.png"
+        source_path = path.with_name(f"reference_source_qt_{identifier}.png")
         sample = {"id": identifier, "image_path": str(path),
+                  "source_image_path": str(source_path),
                   "features": extrair_features_selecao(frame, roi).to_dict(),
                   "roi": roi.to_dict()}
         updated = salvar_amostra_referencia(cfg, name, kind, sample, scope=scope, index=index)
@@ -257,11 +262,37 @@ class EngineeringSession:
             if not ok:
                 raise RuntimeError("Falha ao codificar a referência.")
             path.write_bytes(encoded.tobytes())
+            if not salvar_imagem_opencv(source_path, frame):
+                raise OSError("Não foi possível preservar a fotografia original.")
             escrever_configuracao(self.repository, updated)
         except Exception:
             path.unlink(missing_ok=True)
+            source_path.unlink(missing_ok=True)
             raise
         self.refresh_references()
+
+    def move_reference_scope(self, kind, scope, index):
+        cfg = self._strict_config()
+        if not self.draft.name or not self._raw_project(cfg, self.draft.name):
+            raise ValueError("Selecione um projeto já cadastrado.")
+        updated = mover_escopo_referencia(cfg, self.draft.name, kind, scope, index)
+        active = self.repository.obter_projeto_led_ativo()
+        escrever_configuracao(self.repository, sincronizar_espelho_legado(updated, active))
+        self.refresh_references()
+
+    def reference_source(self, kind, scope, index):
+        # Legacy crops do not contain the original scene; never pretend they do.
+        for entry in self.draft.references.get(kind, []):
+            if entry["scope"] == scope and entry["index"] == index:
+                sample = entry["sample"]
+                path = sample.get("source_image_path")
+                if path:
+                    frame = carregar_imagem_opencv(path)
+                    roi = LedSelection.from_dict(sample.get("roi"))
+                    if frame is not None and roi is not None and roi_dentro_imagem(roi, *resolution_of(frame)):
+                        return frame, roi
+                raise ValueError("Esta referência antiga não possui foto original. Capture ou importe uma nova foto para editar o recorte.")
+        raise ValueError("Referência não encontrada.")
 
     def remove_reference(self, kind, scope, index):
         cfg = self._strict_config()

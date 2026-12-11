@@ -370,6 +370,21 @@ liberação e abertura do serviço; tempo físico ainda não medido. CI pendente
 Corrigido também fixture do teste de parada: construtor exige índice,
 largura, altura e FPS; assertivas comportamentais mantidas.
 
+### Referências — revisão de interação (etapa 1)
+
+Foto principal grava diretamente no clique, sem confirmação, inclusive
+em projeto existente vazio. Não modifica ROIs nem resolução mestre; mantém
+a validação da resolução quando já definida. Referências ópticas passam a
+expor slots vazios configuráveis, X para remoção e Tudo? Sim/Não com troca
+explícita de escopo pelo mover_escopo_referencia canônico (limites preservados).
+O editor reutiliza RoiPage para editar uma única ROI de recorte, independente
+das ROIs produtivas. Nova captura mantém tanto foto original como recorte
+canônico e features; publicação atômica e limpeza dos novos arquivos em erro.
+Referências antigas sem original exigem nova foto para recorte; não simulam
+a imagem original a partir do crop. Ampliação das galerias em fullscreen.
+Contorno, orientações e atalhos de calibração ficam para etapas seguintes.
+CI e reteste físico pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
