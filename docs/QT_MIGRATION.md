@@ -489,6 +489,21 @@ depende do arquivo e fotos locais. Se houve perda física, requer
 diagnóstico do computador, não se afirma recuperação. CI anterior
 (48798681317) aprovada; novos testes/validação física pendentes.
 
+### F2 — painel semafórico de superfície inteira
+
+A cor do resultado deixa a faixa superior e passa a preencher o painel
+esquerdo inteiro: cinza no aguardo, verde no OK e vermelho no NG.
+O texto central cresce proporcionalmente à largura da tela; sem foto NG,
+ocupa a área livre. Na reprovação, evidência e resultado dividem o espaço
+mantendo o fundo vermelho e os dados auxiliares legíveis em branco.
+O painel direito e o snapshot não recebem coloração adicional. A cor
+muda apenas pelos eventos de apresentação existentes e permanece durante
+a trava física no automático; sem timer, animação, pisca ou alteração
+de ciclo, registro, calibração ou algoritmo. Teste de regressão inspeciona
+pixels reais do fundo em três posições, evidência, contadores e retorno
+ao aguardo após retirada. CI Qt anterior aprovada nos dois sistemas
+(48805388734); novo gate e validação visual física pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal, Qt
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from src.platform.segment_display_operation_window import (
     F2_BOARD_STATUS_UI, renderizar_mascaras_resultado_f2, renderizar_overlay_rois_f2,
 )
-from src.ui.qt.dashboard_widgets import dashboard_verdict_style
+from src.ui.qt.odin_theme import f2_result_panel_style
 
 
 class F2OperationPage(QWidget):
@@ -38,43 +38,50 @@ class F2OperationPage(QWidget):
         layout.addLayout(heading)
 
         workspace = QHBoxLayout()
-        panel = QFrame()
-        panel.setObjectName("expertsCard")
-        details = QVBoxLayout(panel)
+        self.result_panel = QFrame()
+        self.result_panel.setObjectName("f2ResultPanel")
+        details = QVBoxLayout(self.result_panel)
+        details.setContentsMargins(16, 14, 16, 16)
+        details.setSpacing(9)
+        self._panel_verdict = None
+        self._verdict_font_size = None
         self.verdict = QLabel()
         self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.verdict.setWordWrap(True)
-        self.verdict.setMinimumHeight(108)
-        details.addWidget(self.verdict)
+        self.verdict.setMinimumHeight(96)
+        self.verdict.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        details.addWidget(self.verdict, 3)
         self.board_status = QLabel()
+        self.board_status.setObjectName("f2BoardStatus")
         self.board_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.board_status.setWordWrap(True)
-        self.board_status.setStyleSheet("font-size: 19px; font-weight: 700;")
         details.addWidget(self.board_status)
         self.detail = QLabel()
+        self.detail.setObjectName("f2ResultDetail")
         self.detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.detail.setWordWrap(True)
         details.addWidget(self.detail)
         self.elapsed = QLabel("Tempo de análise: —")
+        self.elapsed.setObjectName("f2Elapsed")
         self.elapsed.setAlignment(Qt.AlignmentFlag.AlignCenter)
         details.addWidget(self.elapsed)
         self.result_image = image_card("EVIDÊNCIA NG", "Aguardando inspeção", "inspection")
-        details.addWidget(self.result_image, 1)
+        details.addWidget(self.result_image, 3)
         self.result_image.hide()
         metrics = QGridLayout()
         self.metrics = []
         for column, title in enumerate(("ANALISADAS", "APROVADAS", "REPROVADAS")):
             label = QLabel(title)
-            label.setObjectName("imageHeading")
+            label.setObjectName("f2MetricTitle")
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             value = QLabel("0")
+            value.setObjectName("f2MetricValue")
             value.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            value.setStyleSheet("font-size: 31px; font-weight: 700;")
             metrics.addWidget(label, 0, column)
             metrics.addWidget(value, 1, column)
             self.metrics.append(value)
         details.addLayout(metrics)
-        workspace.addWidget(panel, 1)
+        workspace.addWidget(self.result_panel, 1)
         self.live = image_card("CÂMERA AO VIVO", "Aguardando câmera", "camera")
         workspace.addWidget(self.live, 1)
         layout.addLayout(workspace, 1)
@@ -98,9 +105,27 @@ class F2OperationPage(QWidget):
         self.live.set_image(None)
         self._clear_result()
 
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_verdict_text()
+
+    def _fit_verdict_text(self):
+        # The result label fills the available space when there is no NG photo.
+        # Limit typography by width, independent of camera resolution.
+        size = max(26, min(88, int(self.result_panel.width() * 0.12)))
+        if size != self._verdict_font_size:
+            self._verdict_font_size = size
+            self.verdict.setStyleSheet(
+                f"background: transparent; border: none; color: #FFFFFF; "
+                f"font-size: {size}px; font-weight: 700;"
+            )
+
     def _set_status(self, title, detail, verdict="NA"):
         self.verdict.setText(title)
-        self.verdict.setStyleSheet(dashboard_verdict_style(verdict).replace("20px", "36px"))
+        if self._panel_verdict != verdict:
+            self.result_panel.setStyleSheet(f2_result_panel_style(verdict))
+            self._panel_verdict = verdict
+        self._fit_verdict_text()
         self.detail.setText(detail)
 
     def _set_counters(self, total, ok_count, ng_count):
@@ -156,14 +181,13 @@ class F2OperationPage(QWidget):
         self._states = dict(states or {}) if kwargs.get("enabled", True) else {}
 
     def set_board_presence_status(self, status, *, enabled=True):
-        text, color = F2_BOARD_STATUS_UI.get(status, F2_BOARD_STATUS_UI["unknown"])
+        text, _ = F2_BOARD_STATUS_UI.get(status, F2_BOARD_STATUS_UI["unknown"])
         text = {"board_on": "PLACA LIGADA NO SUPORTE",
                 "board_off": "PLACA NO SUPORTE",
                 "empty_support": "PLACA FORA DO SUPORTE",
                 "analyzed_ok": "PLACA ANALISADA · RETIRE A PLACA",
                 "analyzed_ng": "PLACA ANALISADA · RETIRE A PLACA"}.get(status, text)
         self.board_status.setText(text if enabled else "MODO MANUAL")
-        self.board_status.setStyleSheet(f"color: {color}; font-size: 19px; font-weight: 700;")
 
     def show_preparing(self, detail="Preparando câmera e parâmetros"):
         self._set_status("NO AGUARDO", detail)

@@ -82,6 +82,60 @@ class F2PresentationTests(unittest.TestCase):
         self.assertTrue(page.update_preview(frame))
         self.assertEqual(["1","0","1"],[x.text() for x in page.metrics])
 
+    def test_entire_left_panel_changes_color_and_preserves_ng_evidence(self):
+        import numpy as np
+        from src.ui.qt.main_window import ImageCard, qimage_from_bgr
+        from src.ui.qt.f2_operation_page import F2OperationPage
+        page = F2OperationPage(ImageCard, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.resize(1280, 720)
+        page.show()
+        self.app.processEvents()
+        page.start("TESTE", (120,80), 1, automatic=True)
+
+        def assert_surface(expected):
+            self.app.processEvents()
+            panel = page.result_panel
+            # Sample the real painted background in the outer margins,
+            # including near the bottom, outside the former verdict strip.
+            image = panel.grab().toImage()
+            ratio = image.devicePixelRatio()
+            for x, y in ((10, 20), (10, panel.height()//2),
+                         (panel.width()-10, panel.height()-24)):
+                self.assertEqual(expected.lower(), image.pixelColor(
+                    int(x*ratio), int(y*ratio)).name())
+            self.assertNotIn(expected, page.live.styleSheet())
+            self.assertIn("background: transparent", page.verdict.styleSheet())
+
+        assert_surface("#505862")
+        self.assertGreater(page.verdict.height(), page.result_panel.height() // 2)
+        frame = np.zeros((80,120,3), dtype=np.uint8)
+        page.set_rendered_result_frame(frame)
+        page.show_result(True, .012, (), 1, 1, 0)
+        page.set_cycle_hold(True)
+        assert_surface("#15803d")
+        self.assertTrue(page.result_image.isHidden())
+        self.assertEqual("APROVADO", page.verdict.text())
+        page.show_waiting(1,1,1,0)
+        assert_surface("#15803d")
+        page.set_cycle_hold(False)
+        assert_surface("#505862")
+
+        page.set_rendered_result_frame(frame)
+        page.show_result(False, .019, ("LED_001",), 2, 1, 1)
+        page.set_cycle_hold(True)
+        assert_surface("#b91c1c")
+        self.assertFalse(page.result_image.isHidden())
+        self.assertFalse(page.result_image._source.isNull())
+        self.assertEqual(["2","1","1"],[label.text() for label in page.metrics])
+        page.set_board_presence_status("analyzed_ng")
+        page.show_waiting(1,2,1,1)
+        assert_surface("#b91c1c")
+        page.set_cycle_hold(False)
+        assert_surface("#505862")
+        self.assertTrue(page.result_image.isHidden())
+        self.assertEqual(["2","1","1"],[label.text() for label in page.metrics])
+
     def test_canonical_dispatch_publishes_same_result_to_qt(self):
         import numpy as np
         from src.models.led_selection import LedSelection

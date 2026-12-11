@@ -144,6 +144,26 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """
 
 
+def f2_result_panel_style(verdict: str) -> str:
+    """Operator-only full-surface status colors; no judgment logic."""
+    background, border = {
+        "NA": ("#505862", "#98A2AF"),
+        "OK": ("#15803D", "#86EFAC"),
+        "NG": ("#B91C1C", "#FCA5A5"),
+    }[verdict]
+    return (
+        f"QFrame#f2ResultPanel {{ background-color: {background}; "
+        f"border: 2px solid {border}; border-radius: 8px; }} "
+        "QLabel#f2BoardStatus, QLabel#f2ResultDetail, QLabel#f2Elapsed, "
+        "QLabel#f2MetricTitle, QLabel#f2MetricValue { "
+        "background: transparent; border: none; color: #FFFFFF; } "
+        "QLabel#f2BoardStatus { font-size: 20px; font-weight: 700; } "
+        "QLabel#f2ResultDetail, QLabel#f2Elapsed { font-size: 16px; } "
+        "QLabel#f2MetricTitle { font-size: 13px; font-weight: 700; } "
+        "QLabel#f2MetricValue { font-size: 34px; font-weight: 700; }"
+    )
+
+
 def verdict_style(verdict: str) -> str:
     """Cores do resultado real, nunca do nome do painel NG Image."""
     top, middle, bottom, border, text = {
