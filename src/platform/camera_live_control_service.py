@@ -82,6 +82,7 @@ class CameraLiveControlServiceMixin:
 
     def __init__(self, *args, **kwargs) -> None:
         self._camera_live_chaves_pendentes: list[str] = []
+        self._camera_live_em_aplicacao = False
         self._camera_live_baselines: dict[str, float] = {}
         self._camera_live_valores_hardware: dict[str, float] = {}
         self._camera_live_zoom_readback_last_at = 0.0
@@ -119,7 +120,7 @@ class CameraLiveControlServiceMixin:
 
     def tem_configuracoes_camera_ao_vivo_pendentes(self) -> bool:
         with self._lock:
-            return bool(self._camera_live_chaves_pendentes)
+            return bool(self._camera_live_chaves_pendentes or self._camera_live_em_aplicacao)
 
     def _consumir_chaves_camera_ao_vivo(self) -> list[str]:
         with self._lock:
@@ -666,27 +667,35 @@ class CameraLiveControlServiceMixin:
         if capture is None or not getattr(self, "_controles_pendentes", False):
             return
 
-        configuracoes = self.obter_configuracoes_camera()
-        chaves = self._consumir_chaves_camera_ao_vivo()
+        # Snapshot das preferências e consumo das chaves são atômicos.
+        # O driver é chamado fora do lock, sempre na thread de captura.
+        with self._lock:
+            configuracoes = self.obter_configuracoes_camera()
+            chaves = self._consumir_chaves_camera_ao_vivo()
+            self._camera_live_em_aplicacao = True
 
-        if not chaves:
-            # Na primeira aplicação completa, memoriza o estado verdadeiro do
-            # dispositivo antes de qualquer configuração manual persistida.
-            self._capturar_estado_hardware_inicial(capture, configuracoes)
-            super()._aplicar_configuracoes_hardware()
-            return
+        try:
+            if not chaves:
+                # Na primeira aplicação completa, memoriza o estado verdadeiro
+                # do dispositivo antes de qualquer configuração persistida.
+                self._capturar_estado_hardware_inicial(capture, configuracoes)
+                super()._aplicar_configuracoes_hardware()
+                return
 
-        chaves_ordenadas = sorted(
-            chaves,
-            key=lambda chave: self._prioridade_chave_ao_vivo(
-                chave,
-                configuracoes,
-            ),
-        )
-        for chave in chaves_ordenadas:
-            self._aplicar_chave_ao_vivo(capture, chave, configuracoes)
-
-        self._controles_pendentes = False
+            chaves_ordenadas = sorted(
+                chaves,
+                key=lambda chave: self._prioridade_chave_ao_vivo(
+                    chave,
+                    configuracoes,
+                ),
+            )
+            for chave in chaves_ordenadas:
+                self._aplicar_chave_ao_vivo(capture, chave, configuracoes)
+        finally:
+            with self._lock:
+                self._camera_live_em_aplicacao = False
+                # Um comando recebido durante o I/O não pode ser perdido.
+                self._controles_pendentes = bool(self._camera_live_chaves_pendentes)
 
     def _publicar_frame_otimizado(self, frame, estavel: bool) -> None:
         """Publica frame e mantém fresco o readback físico do zoom.

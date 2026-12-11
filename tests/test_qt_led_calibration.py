@@ -201,6 +201,7 @@ class F2QtCalibrationTests(unittest.TestCase):
             page.start(self.frame, "empty_support")
             self.assertEqual("empty_support", page.slot.currentData())
             self.assertIsNone(page.path)
+            self.assertIn("Sem foto", page.photo_status.text())
         finally:
             page.close()
 

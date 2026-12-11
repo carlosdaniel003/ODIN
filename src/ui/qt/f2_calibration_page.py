@@ -166,7 +166,7 @@ class F2CalibrationPage(QWidget):
         try:
             entries = self.calibration.entries()
             entry = entries.get(slot, {})
-            if not entry:
+            if not entry.get("image_path"):
                 self.photo_status.setText("Sem foto neste slot.")
                 self.status.setText("Use o snapshot ou importe uma foto completa.")
                 return
@@ -272,17 +272,22 @@ class F2CalibrationPage(QWidget):
     def _enlarge(self):
         if self.frame is None:
             return
-        pixmap = QPixmap.fromImage(self.convert(self.frame))
-        if self.matrix is not None:
-            rois = self.calibration.preview_orientation(self.matrix, self.points)
-        elif self.slot.currentData() in F2_BOARD_SHAPE_ALLOWED_SLOTS:
-            shape, _ = self.calibration.shape()
-            _, _, saved = self.calibration.context()
-            rois = ([shape] if shape else []) + saved.rois
-        else:
+        try:
+            pixmap = QPixmap.fromImage(self.convert(self.frame))
             rois = []
-        paint_guides(pixmap, rois, pixmap.width(), pixmap.height(), 0)
-        ImageViewer(self.slot.currentText(), pixmap, self).exec()
+            if self.matrix is not None:
+                rois = self.calibration.preview_orientation(self.matrix, self.points)
+            elif self.path is not None and not self.drawing and self.slot.currentData() in F2_BOARD_SHAPE_ALLOWED_SLOTS:
+                shape, _ = self.calibration.shape()
+                _, _, saved = self.calibration.context()
+                rois = ([shape] if shape else []) + saved.rois
+            paint_guides(pixmap, rois, pixmap.width(), pixmap.height(), 0)
+            viewer = ImageViewer(self.slot.currentText(), pixmap, self)
+            viewer.showFullScreen()
+            viewer.exec()
+            viewer.deleteLater()
+        except Exception as exc:
+            self.status.setText(str(exc))
 
     def _drag_start(self, x, y):
         if self.matrix is None:

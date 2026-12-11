@@ -746,10 +746,13 @@ class MainWindow(QMainWindow):
         self._back_to_dashboard()
 
     def _reference_camera_frame(self):
-        # The existing camera controller publishes the latest frame; no new stream.
-        if self.camera.state != "live" or self._frozen or self._frame is None:
+        # Read the current canonical snapshot rather than the last UI repaint.
+        if self.camera.state != "live" or self.camera.service is None:
             return None
-        return self._frame.copy()
+        snapshot = self.camera.service.obter_snapshot(-1)
+        if snapshot.estado != "conectada" or snapshot.frame is None:
+            return None
+        return snapshot.frame.copy()
 
     def open_settings(self):
         if self._job is not None or self.camera.state not in ("idle", "live"):

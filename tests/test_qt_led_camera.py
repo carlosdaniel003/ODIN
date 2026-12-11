@@ -108,6 +108,62 @@ class QtLedCameraTests(unittest.TestCase):
             camera.apply_live_controls({"rotation": 90})
         self.assertEqual(1, len(camera.service.calls))
 
+    def test_live_control_batch_remains_pending_until_driver_finishes(self):
+        from threading import RLock
+        from src.platform.camera_live_control_service import CameraLiveControlServiceMixin
+
+        class Base:
+            def __init__(self):
+                self._lock = RLock()
+                self._capture = object()
+                self._controles_pendentes = False
+                self._configuracoes_camera = {}
+            def _normalizar_configuracoes_camera(self, settings):
+                return dict(settings)
+            def obter_configuracoes_camera(self):
+                with self._lock:
+                    return dict(self._configuracoes_camera)
+
+        class Service(CameraLiveControlServiceMixin, Base):
+            def __init__(self):
+                super().__init__()
+                self.calls = []
+                self.pending_during_driver = []
+            def _aplicar_chave_ao_vivo(self, capture, key, settings):
+                self.pending_during_driver.append(self.tem_configuracoes_camera_ao_vivo_pendentes())
+                self.calls.append((key, settings[key]))
+                if key == "brightness":
+                    # Simula novo pedido enquanto o driver processa o anterior.
+                    self.atualizar_configuracoes_camera_ao_vivo(
+                        {"brightness": 20, "contrast": 30}, ["contrast"])
+
+        service = Service()
+        service.atualizar_configuracoes_camera_ao_vivo({"brightness": 20}, ["brightness"])
+        service._aplicar_configuracoes_hardware()
+        self.assertEqual([("brightness", 20)], service.calls)
+        self.assertTrue(service.tem_configuracoes_camera_ao_vivo_pendentes())
+        self.assertTrue(service._controles_pendentes)
+        service._aplicar_configuracoes_hardware()
+        self.assertEqual([("brightness", 20), ("contrast", 30)], service.calls)
+        self.assertEqual([True, True], service.pending_during_driver)
+        self.assertFalse(service.tem_configuracoes_camera_ao_vivo_pendentes())
+        self.assertFalse(service._controles_pendentes)
+
+    def test_reference_capture_uses_service_snapshot_not_cached_ui_frame(self):
+        from src.ui.qt.main_window import MainWindow
+        import numpy as np
+        frame = np.full((2, 2, 3), 42, dtype=np.uint8)
+        snap = SimpleNamespace(estado="conectada", frame=frame)
+        service = SimpleNamespace(obter_snapshot=lambda _: snap)
+        window = SimpleNamespace(camera=SimpleNamespace(state="live", service=service),
+                                 _frame=np.zeros_like(frame), _frozen=True)
+        captured = MainWindow._reference_camera_frame(window)
+        self.assertEqual(42, int(captured[0, 0, 0]))
+        frame[:] = 17
+        self.assertEqual(42, int(captured[0, 0, 0]))
+        snap.estado = "desconectada"
+        self.assertIsNone(MainWindow._reference_camera_frame(window))
+
     def test_cancel_does_not_start_service(self):
         from src.ui.qt.camera_controller import CameraController
 

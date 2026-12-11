@@ -292,6 +292,41 @@ a câmera desconecte, o operador pode descartar os ajustes temporários e
 parar a captura sem gravar as alterações. A confirmação física continua pertencendo ao driver e exige reteste.
 Nenhuma alteração nos motores de inspeção ou na liberação produtiva.
 
+### Auditoria de configurações — etapa 5 (11/12/2026)
+
+Baseline anterior à etapa 1: d8179967, Qt 47/47 em Windows/Linux.
+Após etapa 4: 311d8bb0, Qt 53/53 em ambos os sistemas, zero skips/erros/falhas
+(run 48776526827). Tempo total da suíte: Linux 2,089 s; Windows 3,618 s.
+Esses números não são latência de inspeção nem FPS físico.
+
+Comparação dos logs de CI antes/depois confirma os mesmos oito testes
+problemáticos em suítes legadas (sem alteração de assertivas):
+- Handoff (48772031847 / 48776526808): seletor sem
+  SELECTOR_WINDOW_HEIGHT e expectativa FPS 20 versus negociação AUTO/0.
+- F2 (48772031750 / 48776526853): bloco F2 150/150; bloco isolamento F3
+  5/67 falhas: renderer base, congelamento NG (dois testes) e classificação
+  aprendida (dois testes).
+- Isolamento F3 (48772031885 / 48776526787): tracking OFF reportado como
+  ativo no teste de geometria do preview. Etapas posteriores desse workflow
+  não foram executadas. Dataset neural F3 aprovado.
+
+Correções da auditoria: leitura de snapshot canônico no clique de captura,
+sem reutilizar frame congelado/atrasado da UI; estado pendente do serviço
+inclui lote em aplicação no driver; chaves recebidas durante aplicação
+continuam pendentes (sem perder comandos). Mantém o mesmo worker e
+o mesmo mecanismo de aplicação. Slot sem caminho recebe estado vazio;
+ampliação do editor não desenha contorno salvo sobre foto não gravada,
+usa fullscreen e trata erro de leitura. Novos testes de regressão.
+
+Reteste físico obrigatório antes de promover Qt: abrir cada categoria;
+verificar fotos reais/ausentes e slots por estado; capturar dois frames
+distintos, importar resolução válida e inválida; substituir/remover e
+reabrir; conferir contorno/90/180/270 e invalidação após redesenho;
+testar cada ajuste disponível, readback, salvar, restaurar e desconexão;
+reiniciar e conferir persistência. Comparar Tk/Qt no mesmo equipamento.
+Medir FPS, latência p50/p95 e estabilidade, não inferir de CI.
+Paridade integral ainda não comprovada; não promover runtime.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
