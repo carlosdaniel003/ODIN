@@ -191,14 +191,16 @@ def f2_result_panel_style(verdict: str) -> str:
         "NA": ("#505862", "#98A2AF"),
         "OK": ("#15803D", "#86EFAC"),
         "NG": ("#B91C1C", "#FCA5A5"),
+        "PREVIOUS_OK": ("#14532D", "#4D9865"),
+        "PREVIOUS_NG": ("#7F1D1D", "#C96A6A"),
     }[verdict]
     return (
         f"QFrame#f2ResultPanel {{ background-color: {background}; "
         f"border: 2px solid {border}; border-radius: 8px; }} "
         "QLabel#f2BoardStatus, QLabel#f2ResultDetail, QLabel#f2Elapsed, "
-        "QLabel#f2MetricTitle, QLabel#f2MetricValue { "
+        "QLabel#f2PreviousResult, QLabel#f2MetricTitle, QLabel#f2MetricValue { "
         "background: transparent; border: none; color: #FFFFFF; } "
-        "QLabel#f2BoardStatus { font-size: 20px; font-weight: 700; } "
+        "QLabel#f2BoardStatus, QLabel#f2PreviousResult { font-size: 20px; font-weight: 700; } "
         "QLabel#f2ResultDetail, QLabel#f2Elapsed { font-size: 16px; } "
         "QLabel#f2MetricTitle { font-size: 13px; font-weight: 700; } "
         "QLabel#f2MetricValue { font-size: 34px; font-weight: 700; }"

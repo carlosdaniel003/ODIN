@@ -21,6 +21,7 @@ class F2OperationPage(QWidget):
         self._result_snapshot_board_shape = ()
         self._failed_led_ids = frozenset()
         self._last_result_ok = None
+        self._previous_result_ok = None
         self._states = {}
         self._paused = False
         self._cycle_hold = False
@@ -58,6 +59,12 @@ class F2OperationPage(QWidget):
         self.verdict.setMinimumHeight(96)
         self.verdict.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         details.addWidget(self.verdict, 3)
+        self.previous_result = QLabel()
+        self.previous_result.setObjectName("f2PreviousResult")
+        self.previous_result.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.previous_result.setWordWrap(True)
+        details.addWidget(self.previous_result)
+        self.previous_result.hide()
         self.board_status = QLabel()
         self.board_status.setObjectName("f2BoardStatus")
         self.board_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -99,6 +106,7 @@ class F2OperationPage(QWidget):
         self._states = {}
         self._paused = False
         self._cycle_hold = False
+        self._previous_result_ok = None
         self._clear_result()
         self.clear_preview()
         self.board_status.setText("AGUARDANDO PLACA")
@@ -129,9 +137,21 @@ class F2OperationPage(QWidget):
 
     def _set_status(self, title, detail, verdict="NA"):
         self.verdict.setText(title)
-        if self._panel_verdict != verdict:
-            self.result_panel.setStyleSheet(f2_result_panel_style(verdict))
-            self._panel_verdict = verdict
+        # The previous verdict is presentation history, not the active
+        # physical-cycle latch or permission to inspect the next board.
+        historical = verdict == "NA" and self._previous_result_ok is not None
+        surface = verdict
+        if historical:
+            surface = "PREVIOUS_OK" if self._previous_result_ok else "PREVIOUS_NG"
+            self.previous_result.setText(
+                "RESULTADO ANTERIOR: APROVADO" if self._previous_result_ok
+                else "RESULTADO ANTERIOR: REPROVADO")
+        else:
+            self.previous_result.clear()
+        self.previous_result.setVisible(historical)
+        if self._panel_verdict != surface:
+            self.result_panel.setStyleSheet(f2_result_panel_style(surface))
+            self._panel_verdict = surface
         self._fit_verdict_text()
         self.detail.setText(detail)
 
@@ -271,6 +291,7 @@ class F2OperationPage(QWidget):
 
     def show_result(self, is_ok, elapsed_seconds, failed_led_ids, total, ok_count, ng_count):
         self._last_result_ok = bool(is_ok)
+        self._previous_result_ok = self._last_result_ok
         self._failed_led_ids = frozenset(failed_led_ids)
         self._set_counters(total, ok_count, ng_count)
         self.result_image.setVisible(not is_ok)

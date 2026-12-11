@@ -740,6 +740,18 @@ de novos frames por 2 s é sinalizada; driver bloqueado indefinidamente não
 continuam explícitos. Sem promoção da validação Qt a produção industrial.
 Testes de regressão adicionados; CI e reteste físico pendentes.
 
+### F2 — memória visual do último resultado
+
+O painel esquerdo Qt utiliza cinza somente antes da primeira inspeção
+da sessão. Resultado atual mantém verde/vermelho fortes e a evidência NG
+até retirada confirmada. Após o retorno ao aguardo, durante processamento
+ou interrupção, exibe verde escuro (#14532D) ou vermelho escuro (#7F1D1D)
+do F2 legado, com rótulo explícito RESULTADO ANTERIOR: APROVADO/REPROVADO.
+A memória pertence exclusivamente à apresentação, reinicia em nova sessão
+e não substitui a trava física, contadores ou julgamento. Sem nova leitura
+de disco, timer, thread ou mudança no runtime. Testes verificam pixels,
+rótulo, espera manual/automática, recuperação e troca de sessão.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
