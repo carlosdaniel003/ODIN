@@ -12,6 +12,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, WINDOW_TITLE, odin_icon
+from src.ui.qt.odin_identity import application_icon, configure_windows_identity, DESKTOP_FILE_NAME
 
 DESIGN_WIDTH = 800
 DESIGN_HEIGHT = 450
@@ -41,7 +42,7 @@ class BootSplash(QWidget):
                          Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(WINDOW_TITLE)
-        self.setWindowIcon(odin_icon("mark", 32))
+        self.setWindowIcon(application_icon())
         self.setAccessibleName("Inicialização do ODIN - LED")
         self.progress = 0
         self.radar_angle = 90
@@ -324,10 +325,12 @@ def _create_main_window():
 
 
 def run(argv=None) -> int:
+    configure_windows_identity()
     app = QApplication(argv or [])
+    app.setDesktopFileName(DESKTOP_FILE_NAME)
     app.setApplicationName(BRAND_NAME)
     app.setApplicationDisplayName(WINDOW_TITLE)
-    app.setWindowIcon(odin_icon("mark", 32))
+    app.setWindowIcon(application_icon())
     startup = StartupSequence(app, _create_main_window)
     startup.start()
     return app.exec()

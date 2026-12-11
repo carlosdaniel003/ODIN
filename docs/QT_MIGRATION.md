@@ -592,6 +592,31 @@ splash antes das importações pesadas; não promove Qt a entrada padrão.
 CI anterior aprovada em Windows/Linux (48828431202).
 Testes de renderização, sequência única e transição adicionados.
 
+### Identidade nativa e atalhos ODIN-LED
+
+Reutiliza exatamente o vetor mark do ODIN-AOI (mesmos vértices e traços),
+com a cor rubra já definida no tema Qt. A mesma marca aparece na splash,
+janela e identidade da aplicação; título nativo ODIN - LED com subtítulo.
+AppUserModelID exclusivo ODIN.LED.Inspection no Windows antes de criar
+QApplication; nome desktop odin-led no Linux. Exportação local ICO
+multirresolução/PNG baseada no vetor, sem asset externo ou dependência nova.
+Após atualizar, execute no ambiente virtual do projeto:
+
+```sh
+python -m src.ui.qt.desktop_shortcut
+```
+
+Windows: cria/atualiza ODIN - LED.lnk na área de trabalho real do usuário
+via WScript.Shell, apontando para pythonw.exe e main.py --qt, com diretório
+de trabalho e ICO corretos. Linux: cria odin-led.desktop na área de
+trabalho e no menu local, apontando para o Python do ambiente atual,
+com PNG. Alguns desktops Linux exigem permitir lançamento do atalho.
+Ícones gerados em data/desktop (ignorado pelo Git). Sem alteração do
+launcher Tk existente ou da entrada padrão, sem execução automática
+ao ligar o computador. CI anterior da splash aprovada em ambos os
+sistemas (48829138597); testes de exportação e contratos de atalhos
+adicionados, instalação real nos desktops ainda a validar.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

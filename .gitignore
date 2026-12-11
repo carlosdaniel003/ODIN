@@ -48,3 +48,6 @@ data/logs/
 # Modelos locais gerados pelo treinamento neural F3
 data/models/f3_neural/
 data/models/f3_tracking/
+
+# Ícones locais gerados para os atalhos ODIN-LED
+data/desktop/

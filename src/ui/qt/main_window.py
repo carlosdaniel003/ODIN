@@ -36,7 +36,8 @@ from src.ui.qt.f2_validation import F2FrameJob, ValidationSession, VALIDATION_DI
 from src.platform.f2_automatic_analysis import carregar_analise_automatica_f2
 from src.platform.f2_object_tracking import carregar_rastreamento_automatico_f2
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
-from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, STYLES, odin_icon
+from src.ui.qt.odin_theme import BRAND_NAME, BRAND_SUBTITLE, WINDOW_TITLE, STYLES, odin_icon
+from src.ui.qt.odin_identity import application_icon
 
 
 def toolbar_columns(width: int) -> int:
@@ -245,8 +246,8 @@ class _AnalyzeImage(QRunnable):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(BRAND_NAME)
-        self.setWindowIcon(odin_icon("mark", 32))
+        self.setWindowTitle(WINDOW_TITLE)
+        self.setWindowIcon(application_icon())
         self.setStyleSheet(STYLES)
         self.setMinimumSize(900, 580)
         self.resize(1440, 850)
