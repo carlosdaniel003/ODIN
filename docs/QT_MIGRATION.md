@@ -468,6 +468,27 @@ de ferramenta. Seleção direta e setas permanecem para o polígono fechado.
 CI anterior aprovada em Windows/Linux (48795624444); nova CI e reteste
 físico pendentes. Sem mudança de algoritmos.
 
+### F2 — apresentação de operador e restauração de projeto
+
+Entrada F2 prepara automaticamente a sessão pelo mesmo host canônico,
+lendo análise automática/rastreamento das configurações, sem botões de
+início/fim/Enter ou histórico na tela. Enter mantém a cadeia de dispatch
+e seus guards; Voltar encerra após o worker em curso. Painel esquerdo
+com faixa cinza/verde/vermelha, veredito, estado físico, tempo, contadores
+canônicos e evidência NG; painel direito com frame real congelado.
+O port publica a trava física existente (waiting_removal) para manter
+resultado até retirada confirmada, sem mudar gate, temporização ou
+contagem. A confirmação e os logs continuam segregados em
+qt_f2_validation: alteração visual não autoriza produção industrial.
+Na inicialização Qt o projeto ativo é restaurado sem escrita; seleção
+explícita registra projeto ativo e espelho canônico atomicamente.
+Galeria consulta dados salvos mesmo com rascunho de ROIs alterado,
+mas gravações continuam exigindo geometria compatível. Não há mudança
+de diretório ou migração/destruição de calibração; configuração ainda
+depende do arquivo e fotos locais. Se houve perda física, requer
+diagnóstico do computador, não se afirma recuperação. CI anterior
+(48798681317) aprovada; novos testes/validação física pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

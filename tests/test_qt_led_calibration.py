@@ -494,6 +494,36 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.assertTrue(page.draw_tool.isChecked())
         self.assertFalse(page.save_action.isEnabled())
 
+    def test_project_restart_preserves_selected_calibration_and_dirty_gallery(self):
+        from src.ui.qt.engineering import EngineeringSession
+        from src.ui.qt.f2_calibration import F2Calibration
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        photo = self.cal.save_photo("board_on", self.frame)
+        self.cal.save_shape("board_on", self.outline, photo["image_path"])
+        self.session.capture_reference(self.frame, self.session.draft.rois[0], "on")
+        self.session.create_project("OUTRO")
+        self.session.activate_project(self.session.read_project("OUTRO"))
+        self.session.activate_project(self.session.read_project("TESTE"))
+        before = self.repo.config_file.read_bytes()
+        restarted = EngineeringSession(self.repo)
+        restarted.restore_active_project()
+        self.assertEqual("TESTE", restarted.draft.name)
+        self.assertEqual(before,self.repo.config_file.read_bytes())
+        cal = F2Calibration(restarted)
+        self.assertEqual(photo["image_path"], cal.entries()["board_on"]["image_path"])
+        self.assertIsNotNone(cal.shape()[0])
+        self.assertEqual(1,len(restarted.draft.references["on"]))
+        restarted.draft.rois = []
+        page = SettingsPage(restarted,image_converter=qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(None,None,True)
+        self.assertFalse(page.board_cards["board_on"].image.pixmap().isNull())
+        self.assertFalse(page.contour_card.image.pixmap().isNull())
+        self.assertEqual(before,self.repo.config_file.read_bytes())
+        with self.assertRaises(ValueError):
+            cal.context()
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

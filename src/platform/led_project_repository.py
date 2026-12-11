@@ -285,8 +285,11 @@ def instalar_repositorio_projetos_led() -> None:
         self: ConfigRepository,
         nome_projeto: str,
         criar: bool = False,
+        *,
+        sincronizar_referencias: bool = False,
     ) -> bool:
-        configuracao = self.carregar_configuracao_existente_sem_alerta()
+        configuracao = (self.carregar_configuracao_estrita() if sincronizar_referencias
+                        else self.carregar_configuracao_existente_sem_alerta())
         if not configuracao:
             configuracao = _estrutura_base_configuracao()
 
@@ -315,6 +318,9 @@ def instalar_repositorio_projetos_led() -> None:
         configuracao["fixed_leds"] = list(
             projetos[nome].get("fixed_leds", [])
         )
+        if sincronizar_referencias:
+            from src.platform.reference_project_store import sincronizar_espelho_legado
+            configuracao = sincronizar_espelho_legado(configuracao, nome)
         _escrever_configuracao(self, configuracao)
         return True
 

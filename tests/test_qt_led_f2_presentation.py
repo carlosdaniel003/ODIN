@@ -48,13 +48,39 @@ class F2PresentationTests(unittest.TestCase):
                 frame=frame, resolucao=(120, 80), fps_real=20))
             self.assertFalse(page.live._source.isNull())
             self.assertTrue(page.result_image._source.isNull())
-            self.assertFalse(page.inspect_button.isEnabled())
-            self.assertEqual(["—", "—", "—"], [metric.text() for metric in page.metrics])
+            self.assertFalse(hasattr(page, "inspect_button"))
+            self.assertFalse(hasattr(page, "history"))
+            self.assertEqual(["0", "0", "0"], [metric.text() for metric in page.metrics])
             page.update_live_snapshot(SimpleNamespace(estado="desconectada", mensagem="sem câmera"))
             self.assertTrue(page.live._source.isNull())
-            self.assertEqual("AGUARDANDO VALIDAÇÃO", page.verdict.text())
+            self.assertEqual("NO AGUARDO", page.verdict.text())
         finally:
             page.close()
+
+    def test_physical_hold_survives_legacy_timer_and_clears_on_removal(self):
+        import numpy as np
+        from src.ui.qt.main_window import ImageCard, qimage_from_bgr
+        from src.ui.qt.f2_operation_page import F2OperationPage
+        page = F2OperationPage(ImageCard, qimage_from_bgr)
+        self.addCleanup(page.close)
+        frame = np.zeros((80,120,3), dtype=np.uint8)
+        page.start("TESTE", (120,80), 1, automatic=True)
+        page.set_board_presence_status("board_on")
+        self.assertEqual("PLACA LIGADA NO SUPORTE", page.board_status.text())
+        page.set_rendered_result_frame(frame)
+        page.show_result(False,.015,["LED_001"],1,0,1)
+        page.set_cycle_hold(True)
+        page.show_waiting(1,1,0,1)
+        page.set_preview_paused(False)
+        self.assertEqual("REPROVADO",page.verdict.text())
+        self.assertFalse(page.update_preview(np.full_like(frame,255)))
+        self.assertFalse(page.result_image.isHidden())
+        page.set_board_presence_status("empty_support")
+        page.set_cycle_hold(False)
+        self.assertEqual("NO AGUARDO",page.verdict.text())
+        self.assertTrue(page.result_image.isHidden())
+        self.assertTrue(page.update_preview(frame))
+        self.assertEqual(["1","0","1"],[x.text() for x in page.metrics])
 
     def test_canonical_dispatch_publishes_same_result_to_qt(self):
         import numpy as np
@@ -87,14 +113,14 @@ class F2PresentationTests(unittest.TestCase):
                 DesktopODINApp.disparar_inspecao_operacao(host)
             self.assertEqual(1, len(seen))
             np.testing.assert_array_equal(frame, seen[0])
-            self.assertEqual("NG", page.verdict.text())
+            self.assertEqual("REPROVADO", page.verdict.text())
             self.assertEqual(["1", "0", "1"], [metric.text() for metric in page.metrics])
             self.assertEqual(1, page._result_snapshot_serial)
             self.assertFalse(page.result_image._source.isNull())
-            self.assertFalse(page.inspect_button.isEnabled())
+            self.assertFalse(hasattr(page, "inspect_button"))
             page.update_preview(np.full_like(frame, 255))
             self.assertFalse(page.result_image._source.isNull())
-            self.assertEqual("NG", page.verdict.text())
+            self.assertEqual("REPROVADO", page.verdict.text())
         finally:
             page.close()
 

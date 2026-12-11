@@ -35,7 +35,7 @@ class QtProjectLiveSelectionTests(unittest.TestCase):
         window.pages.setCurrentWidget(window.project_page)
         incompatible = ProjectDraft("INCOMPATIVEL", (320, 240), [], {})
         compatible = ProjectDraft("COMPATIVEL", (160, 120), [], {})
-        with patch.object(window.camera, "set_master_resolution") as set_resolution, patch.object(window, "_request_technical_views"):
+        with patch.object(window.camera, "set_master_resolution") as set_resolution, patch.object(window, "_request_technical_views"), patch.object(window.engineering, "activate_project", side_effect=lambda draft: (window.engineering.use_project(draft), draft)[1]):
             window._project_chosen(incompatible)
             self.assertIs(original, window.engineering.draft)
             self.assertIn("Pare a câmera", window.project_page.save_status.text())

@@ -90,9 +90,12 @@ class F2ValidationTests(unittest.TestCase):
             for i in range(2, 10):
                 step(i)
             self.assertEqual(1, host.operacao_total)
+            events, _ = step(100)
+            self.assertIn(("set_cycle_hold", (True,), {}), events)
             presence.return_value = ("empty", {"present": .2, "empty": .01})
             for i in range(10, 15):
-                step(i)
+                events, _ = step(i)
+            self.assertIn(("set_cycle_hold", (False,), {}), events)
             presence.return_value = ("present", {"present": .01, "empty": .2})
             for i in range(15, 23):
                 step(i)

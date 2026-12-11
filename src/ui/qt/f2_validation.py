@@ -85,7 +85,8 @@ class PresentationBatch:
         return True
 
     def set_history(self, records):
-        self._emit("set_history", records)
+        # The canonical logger still writes, but no table is displayed.
+        pass
 
     def history_error(self, message):
         self._emit("history_error", message)
@@ -111,6 +112,10 @@ class ValidationSession:
                 automatic=self.automatic, tracking=self.tracking,
             )
         self.host.step(frame, frame_id, manual=manual)
+        if self.automatic:
+            # Publish the existing removal latch; do not infer physical state
+            # from the displayed verdict or timer.
+            self.port._emit("set_cycle_hold", bool(self.host._f2_auto_cycle.waiting_removal))
         return self.port.drain(), self.host.operacao_ativa
 
 

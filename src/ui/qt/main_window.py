@@ -22,7 +22,6 @@ from src.app import INTERVALO_RENDERIZACOES_CAMERA_MS
 from src.ui.main_window_parts.image.rotacao_visual_principal import proxima_rotacao_visual
 from src.ui.qt.dashboard_widgets import ClickableImage, ImageViewer, paint_guides, dashboard_verdict_style
 from src.infra.image_io import carregar_imagem_opencv
-from src.infra.production_log_repository import ProductionLogRepository
 from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
 from src.ui.qt.engineering_pages import ProjectPage, RoiPage
@@ -230,20 +229,6 @@ class _AnalyzeImage(QRunnable):
         self.signals.loaded.emit(payload)
 
 
-class _LoadF2History(QRunnable):
-    def __init__(self):
-        super().__init__()
-        self.signals = _ImageSignals()
-
-    def run(self):
-        try:
-            records = ProductionLogRepository(read_only=True).obter_ultimas_inspecoes(10)
-        except Exception as exc:
-            self.signals.failed.emit(str(exc))
-            return
-        self.signals.loaded.emit(records)
-
-
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -259,6 +244,7 @@ class MainWindow(QMainWindow):
         self._f2_manual_pending = False
         self._f2_stop_requested = False
         self._f2_last_frame_id = None
+        self._f2_leave_requested = False
         self._toolbar_columns = 0
         self.camera = CameraController(self._pool, self)
         self._camera_cards = {}
@@ -386,10 +372,6 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self.calibration_page)
         self.f2_page = F2OperationPage(ImageCard, qimage_from_bgr)
         self.f2_page.back.connect(self.close_f2)
-        self.f2_page.refresh_history.connect(self.load_f2_history)
-        self.f2_page.start_validation.connect(self.start_f2_validation)
-        self.f2_page.stop_validation.connect(self.stop_f2_validation)
-        self.f2_page.inspect.connect(self.request_f2_inspection)
         self.pages.addWidget(self.f2_page)
         self._dashboard_shortcuts = []
         for key, callback in (("Return", self._enter_dashboard), ("Enter", self._enter_dashboard)):
@@ -499,6 +481,19 @@ class MainWindow(QMainWindow):
     def copy_log(self):
         QApplication.clipboard().setText(self.log.toPlainText())
 
+    def restore_active_project(self):
+        try:
+            draft = self.engineering.restore_active_project()
+            self._selection_visible = bool(draft.rois)
+            self.camera.set_master_resolution(draft.resolution)
+            self._sync_engineering_actions()
+            self.log.appendPlainText(f"Configuração: {self.engineering.repository.config_file}")
+            if draft.name:
+                self.log.appendPlainText(f"Projeto restaurado: {draft.name}.")
+        except Exception as exc:
+            self.log.appendPlainText(f"Falha ao restaurar projeto: {exc}")
+            self.status.setText(str(exc))
+
     def start_preferred_camera(self):
         if self.camera.state == "idle" and self._job is None:
             self.toggle_camera(automatic=True)
@@ -594,20 +589,20 @@ class MainWindow(QMainWindow):
         if self._frozen:
             self.resume_live()
         draft = self.engineering.draft
-        self.f2_page.start(draft.name, draft.resolution, len(draft.rois))
-        self.f2_page.automatic.setChecked(carregar_analise_automatica_f2(self.engineering.repository))
-        self.f2_page.tracking.setChecked(carregar_rastreamento_automatico_f2(self.engineering.repository))
+        self._f2_leave_requested = False
+        self.f2_page.start(draft.name, draft.resolution, len(draft.rois),
+                           automatic=carregar_analise_automatica_f2(self.engineering.repository))
         self.pages.setCurrentWidget(self.f2_page)
         self.f2_page.setFocus()
-        self.load_f2_history()
+        self.start_f2_validation()
 
     def close_f2(self):
         if self.pages.currentWidget() is not self.f2_page:
             return
         if self._f2_session is not None:
+            self._f2_leave_requested = True
             self.stop_f2_validation()
-            if self._f2_session is not None:
-                return
+            return
         self.f2_page.leave()
         self._back_to_dashboard()
 
@@ -630,8 +625,10 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.f2_page.show_error(str(exc))
             return
-        self._f2_session = ValidationSession(self.engineering.repository, draft.name, inputs,
-                                             self.f2_page.automatic.isChecked(), self.f2_page.tracking.isChecked())
+        self._f2_session = ValidationSession(
+            self.engineering.repository, draft.name, inputs,
+            carregar_analise_automatica_f2(self.engineering.repository),
+            carregar_rastreamento_automatico_f2(self.engineering.repository))
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self._f2_last_frame_id = None
@@ -642,16 +639,14 @@ class MainWindow(QMainWindow):
         if self._f2_session is not None and not self._f2_stop_requested:
             # No máximo um pedido pendente; o próximo frame novo será usado.
             self._f2_manual_pending = True
-            self.f2_page.inspect_button.setEnabled(False)
 
     def stop_f2_validation(self):
         if self._f2_session is None:
             return
         self._f2_stop_requested = True
         self._f2_manual_pending = False
-        self.f2_page.inspect_button.setEnabled(False)
         if isinstance(self._job, F2FrameJob):
-            self.f2_page.set_preview_status("Encerrando após o trabalho em curso…")
+            self.f2_page.detail.setText("Encerrando inspeção em andamento…")
             return
         self._finish_f2_validation()
 
@@ -660,8 +655,10 @@ class MainWindow(QMainWindow):
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self.f2_page.set_validation_active(False)
-        self.f2_page.set_preview_status("Validação encerrada. Histórico mantido em pasta separada.")
-        self.f2_page._set_status("VALIDAÇÃO ENCERRADA", "Nenhum resultado foi lançado na produção oficial.")
+        if self._f2_leave_requested:
+            self._f2_leave_requested = False
+            self.f2_page.leave()
+            self._back_to_dashboard()
 
     def _submit_f2_frame(self, snapshot):
         if self._f2_session is None or self._f2_stop_requested:
@@ -689,36 +686,12 @@ class MainWindow(QMainWindow):
             getattr(self.f2_page, name)(*args, **kwargs)
         if self._f2_stop_requested or not active:
             self._finish_f2_validation()
-        else:
-            self.f2_page.inspect_button.setEnabled(not self._f2_manual_pending)
 
     @Slot(str)
     def _f2_frame_failed(self, message):
         self._job = None
         self._finish_f2_validation()
         self.f2_page.show_error(message)
-
-    def load_f2_history(self):
-        if self._f2_session is not None or self._job is not None or self.pages.currentWidget() is not self.f2_page:
-            return
-        self.f2_page.history_title.setText("HISTÓRICO REAL · ÚLTIMAS INSPEÇÕES REGISTRADAS")
-        self.f2_page.history_loading()
-        job = _LoadF2History()
-        job.signals.loaded.connect(self._f2_history_loaded)
-        job.signals.failed.connect(self._f2_history_failed)
-        self._job = job
-        self._sync_engineering_actions()
-        self._pool.start(job)
-
-    @Slot(object)
-    def _f2_history_loaded(self, records):
-        self.f2_page.set_history(records)
-        self._finish()
-
-    @Slot(str)
-    def _f2_history_failed(self, message):
-        self.f2_page.history_error(message)
-        self._finish()
 
     def open_projects(self):
         if self._job is None and self.camera.state in ("idle", "live"):
@@ -738,7 +711,11 @@ class MainWindow(QMainWindow):
         if self.camera.state not in ("idle", "live"):
             self.project_page.save_status.setText("Aguarde a transição da câmera.")
             return
-        self.engineering.use_project(draft)
+        try:
+            draft = self.engineering.activate_project(draft)
+        except Exception as exc:
+            self.project_page.save_status.setText(str(exc))
+            return
         if self.camera.state == "live" and draft.resolution is None:
             try:
                 frame = self._reference_camera_frame()
@@ -1310,6 +1287,7 @@ def run(argv=None) -> int:
     app.setApplicationName(BRAND_NAME)
     app.setWindowIcon(odin_icon("mark", 32))
     window = MainWindow()
+    window.restore_active_project()
     window.showFullScreen()
     QTimer.singleShot(0, window.start_preferred_camera)
     return app.exec()

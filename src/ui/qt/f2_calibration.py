@@ -50,25 +50,25 @@ class F2Calibration:
         self.repository = session.repository
         instalar_preservacao_pontos_orientacao_f2()
 
-    def context(self):
+    def context(self, *, require_clean=True):
         name = self.session.draft.name
         cfg = self.repository.carregar_configuracao_estrita()
         if not name or name not in cfg.get("led_projects", {}):
             raise ValueError("Salve ou carregue um projeto antes da calibração F2.")
         saved = self.session.read_project(name)
-        if saved.resolution is None:
+        if require_clean and saved.resolution is None:
             raise ValueError("Conecte a câmera para definir a resolução automaticamente, ou capture/carregue a primeira foto de presença.")
-        if self.session._signature(saved) != self.session._signature(self.session.draft):
+        if require_clean and self.session._signature(saved) != self.session._signature(self.session.draft):
             raise ValueError("Salve as alterações de ROIs antes de calibrar o F2.")
         return cfg, name, saved
 
-    def entries(self):
-        cfg, name, _ = self.context()
+    def entries(self, *, require_clean=True):
+        cfg, name, _ = self.context(require_clean=require_clean)
         return {**obter_referencias_presenca_projeto(cfg, name),
                 **obter_referencias_orientacao_projeto(cfg, name)}
 
-    def shape(self):
-        cfg, name, saved = self.context()
+    def shape(self, *, require_clean=True):
+        cfg, name, saved = self.context(require_clean=require_clean)
         shape = obter_contorno_placa_projeto(cfg, name)
         size = shape["base_resolution"]
         if (size["width"], size["height"]) != saved.resolution or len(shape["rois"]) != 1:
@@ -154,11 +154,11 @@ class F2Calibration:
         # O timestamp novo invalida as calibrações angulares antigas pelo contrato existente.
         return roi
 
-    def orientation(self, slot):
-        shape, stamp = self.shape()
+    def orientation(self, slot, *, require_clean=True):
+        shape, stamp = self.shape(require_clean=require_clean)
         if shape is None or not stamp:
             raise ValueError("Contorno canônico não cadastrado.")
-        entry = self.entries().get(slot, {})
+        entry = self.entries(require_clean=require_clean).get(slot, {})
         if not entry or slot not in F2_ORIENTATION_SLOTS:
             raise ValueError("Salve primeiro a foto da orientação.")
         calibrated = referencia_orientacao_calibrada(entry, stamp)

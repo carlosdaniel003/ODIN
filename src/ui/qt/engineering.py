@@ -109,6 +109,7 @@ class EngineeringSession:
         return self.repository.listar_projetos_led()
 
     def read_project(self, name):
+        self._strict_config()
         if name not in self.projects():
             raise ValueError("Projeto LED não encontrado.")
         resolution = self.repository.obter_resolucao_mestra_projeto_led(name)
@@ -125,6 +126,25 @@ class EngineeringSession:
     def use_project(self, draft):
         self.draft = draft
         self._loaded_geometry = self._signature(draft) if draft.name else None
+
+    def restore_active_project(self):
+        self._strict_config()
+        name = self.repository.obter_projeto_led_ativo()
+        if name:
+            self.use_project(self.read_project(name))
+        return self.draft
+
+    def activate_project(self, draft):
+        cfg = self._strict_config()
+        if not self._raw_project(cfg, draft.name):
+            raise ValueError("Projeto LED não encontrado.")
+        if self._signature(self.read_project(draft.name)) != self._signature(draft):
+            raise ValueError("Projeto alterado desde a seleção. Recarregue.")
+        if cfg.get("settings", {}).get("active_led_project") != draft.name:
+            if not self.repository.definir_projeto_led_ativo(draft.name, sincronizar_referencias=True):
+                raise ValueError("Não foi possível registrar o projeto ativo.")
+        self.use_project(self.read_project(draft.name))
+        return self.draft
 
     def _strict_config(self):
         return self.repository.carregar_configuracao_estrita()

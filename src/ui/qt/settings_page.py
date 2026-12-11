@@ -403,9 +403,11 @@ class SettingsPage(QWidget):
                 path = localizar_arquivo_preview_projeto_led(self.session.repository, draft.name)
                 self.project_card.set_photo(path, "Foto principal salva" if path else "Foto principal indisponível",
                                             rois=saved.rois, resolution=saved.resolution)
-            _, _, saved = self.f2_calibration.context()
-            entries = self.f2_calibration.entries()
-            shape, stamp = self.f2_calibration.shape()
+            _, _, saved = self.f2_calibration.context(require_clean=False)
+            entries = self.f2_calibration.entries(require_clean=False)
+            shape, stamp = self.f2_calibration.shape(require_clean=False)
+            if self.session._signature(saved) != self.session._signature(draft):
+                self.gallery_notice.setText("Exibindo calibração salva. Salve as ROIs antes de editar a calibração.")
             for slot, card in self.board_cards.items():
                 entry = entries.get(slot, {})
                 path = entry.get("image_path")
@@ -416,8 +418,8 @@ class SettingsPage(QWidget):
                 if slot in F2_ORIENTATION_SLOTS:
                     if stamp and referencia_orientacao_calibrada(entry, stamp):
                         try:
-                            matrix, points, _ = self.f2_calibration.orientation(slot)
-                            guides = self.f2_calibration.preview_orientation(matrix, points)
+                            matrix, points, _ = self.f2_calibration.orientation(slot, require_clean=False)
+                            guides = self.f2_calibration.preview_orientation(matrix, points, saved=saved)
                             status = "Calibrada"
                         except (ValueError, TypeError):
                             status = "Geometria inválida · revisar"
@@ -425,7 +427,7 @@ class SettingsPage(QWidget):
                         status = "Calibração pendente"
                         if shape is not None:
                             try:
-                                matrix, points, _ = self.f2_calibration.orientation(slot)
+                                matrix, points, _ = self.f2_calibration.orientation(slot, require_clean=False)
                                 guides = self.f2_calibration.preview_orientation(matrix, points, saved=saved)
                             except (ValueError, TypeError):
                                 pass
