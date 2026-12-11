@@ -268,6 +268,9 @@ class QtPersistenceTests(unittest.TestCase):
     def test_shift_slider_and_manual_input_preserve_schedule_and_other_settings(self):
         from src.ui.qt.settings_page import SettingsPage
         from PySide6.QtWidgets import QMessageBox
+        self.session.save_production_settings(automatic=True, tracking=True, save_results=False,
+                                              shift_starts=("06:45","16:33","00:00"))
+        before = self.repo.config_file.read_bytes()
         page = SettingsPage(self.session)
         self.addCleanup(page.close)
         page.start(None, None, True)
@@ -277,7 +280,6 @@ class QtPersistenceTests(unittest.TestCase):
         self.assertEqual("16:40",second.field.text())
         third.field.setText("23:47")
         self.assertEqual(23*60+47,third.slider.value())
-        before = self.repo.config_file.read_bytes()
         self.assertEqual(before,self.repo.config_file.read_bytes())
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question:
             third.field.setText("23:")
