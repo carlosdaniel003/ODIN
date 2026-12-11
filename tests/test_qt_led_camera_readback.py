@@ -20,3 +20,12 @@ class CameraReadbackTests(unittest.TestCase):
         self.assertEqual({"focus_auto"},verify_camera_updates({"focus_auto":True},context))
         context["status"]["autofocus"]["valor_lido"] = 1
         self.assertEqual(set(),verify_camera_updates({"focus_auto":True},context))
+
+
+    def test_zero_sentinel_requires_prior_evidence(self):
+        context = {"settings":{"pan_enabled":True}, "status":{
+            "pan":{"status":"aplicado","valor_solicitado":0,"valor_lido":0}}}
+        self.assertEqual({"pan"},verify_camera_updates({"pan":0},context))
+        before = {"values":{"pan":10}}
+        self.assertEqual(set(),verify_camera_updates({"pan":0},context,before=before))
+        self.assertEqual(set(),verify_camera_updates({"pan":0},context,verified={"pan"}))

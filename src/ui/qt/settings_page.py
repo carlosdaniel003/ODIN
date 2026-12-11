@@ -43,6 +43,8 @@ class SettingsPage(QWidget):
         self.camera_waiting = False
         self.camera_live = False
         self._camera_batch = {}
+        self._camera_before = None
+        self._camera_verified = set()
         self._camera_failures = set()
         self._camera_restoring = False
         self._last_camera_preview = 0.0
@@ -208,7 +210,7 @@ class SettingsPage(QWidget):
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
-        if hasattr(self, "camera_body"):
+        if hasattr(self, "camera_body") and hasattr(self, "production_body"):
             wide = self.width() >= 1180
             direction = QHBoxLayout.Direction.LeftToRight if wide else QHBoxLayout.Direction.TopToBottom
             self.camera_body.setDirection(direction)
@@ -387,6 +389,8 @@ class SettingsPage(QWidget):
         self.camera_dirty = False
         self.camera_waiting = False
         self._camera_batch = {}
+        self._camera_before = None
+        self._camera_verified.clear()
         self._camera_failures.clear()
         self._camera_restoring = False
         self._last_camera_preview = 0.0
@@ -655,7 +659,12 @@ class SettingsPage(QWidget):
     def _refresh_camera_controls(self, context):
         self.camera_waiting = bool(context["pending"])
         if not self.camera_waiting and self._camera_batch:
-            failures = verify_camera_updates(self._camera_batch, context)
+            failures = verify_camera_updates(self._camera_batch, context,
+                                             before=self._camera_before,
+                                             verified=self._camera_verified)
+            self._camera_verified.update(set(self._camera_batch) - failures)
+            self._camera_verified.difference_update(failures)
+            self._camera_before = None
             self._camera_failures.difference_update(self._camera_batch)
             self._camera_failures.update(failures)
             self._camera_batch.clear()
@@ -673,6 +682,10 @@ class SettingsPage(QWidget):
                 text += " · Auto: " + driver_description(auto_entry)
                 self.auto_controls[key].setEnabled(not self.camera_waiting
                     and auto_entry.get("status") != "nao_suportado")
+            if key in self._camera_failures or key + "_enabled" in self._camera_failures:
+                text = "Ajuste não comprovado · tente outro valor ou restaure. " + text
+            if key + "_auto" in self._camera_failures:
+                text += " · Automático não confirmado"
             label.setText(text)
             enabled.setEnabled(not self.camera_waiting and entry.get("status") != "nao_suportado")
             self._sync_camera_control(key)
@@ -691,8 +704,11 @@ class SettingsPage(QWidget):
         for key in self.advanced:
             if changed_keys.get(key + "_enabled"):
                 changed_keys[key] = updates[key]
+        if 'focus_enabled' in changed_keys:
+            changed_keys['focus_auto'] = updates['focus_auto']
         changed = self.camera_controller.apply_live_controls(updates)
         if changed:
+            self._camera_before = context
             self._camera_batch = changed_keys
             self._camera_restoring = restoring
             self.camera_dirty = True
@@ -720,6 +736,8 @@ class SettingsPage(QWidget):
         self.camera_dirty = False
         self.camera_waiting = False
         self._camera_batch.clear()
+        self._camera_before = None
+        self._camera_verified.clear()
         self._camera_failures.clear()
         self._camera_restoring = False
         self.camera_controller.stop()

@@ -64,7 +64,7 @@ def _matches(read, requested, tolerance):
         return False
 
 
-def verify_camera_updates(updates, context):
+def verify_camera_updates(updates, context, *, before=None, verified=()):
     """Confirm only an explicit completed write, not a get() returning zero.
 
     The existing driver statuses can report success on set() alone.
@@ -73,12 +73,24 @@ def verify_camera_updates(updates, context):
     statuses = context["status"]
     settings = context["settings"]
     failures = set()
+    before = before or {}
+
+    def zero_is_ambiguous(key, entry, status_key):
+        if not _matches(entry.get("valor_lido"), 0, .000001) or key in verified:
+            return False
+        old = before.get("status", {}).get(status_key, {}).get("valor_lido")
+        if old is None:
+            old = before.get("values", {}).get(status_key)
+        # OpenCV may report zero for an unsupported control. A transition
+        # from a real nonzero readback or prior confirmed write resolves it.
+        return old is None or _matches(old, 0, .000001)
+
     for key, value in updates.items():
         if key.endswith("_auto"):
             name = key[:-5]
             entry = statuses.get(AUTO_STATUS[name], {})
             if entry.get("status") != "aplicado" or not _matches(
-                    entry.get("valor_lido"), entry.get("valor_solicitado"), .01):
+                    entry.get("valor_lido"), entry.get("valor_solicitado"), .01) or zero_is_ambiguous(key, entry, AUTO_STATUS[name]):
                 failures.add(key)
         elif key.endswith("_enabled"):
             name = key[:-8]
@@ -94,7 +106,7 @@ def verify_camera_updates(updates, context):
             entry = statuses.get(key, {})
             if entry.get("status") not in ("aplicado", "ajustado_driver") or not _matches(
                     entry.get("valor_lido"), value,
-                    CameraLiveControlServiceMixin._tolerancia_controle(key)):
+                    CameraLiveControlServiceMixin._tolerancia_controle(key)) or zero_is_ambiguous(key, entry, key):
                 failures.add(key)
     return failures
 
@@ -109,7 +121,7 @@ def driver_description(entry, cached=None):
     elif state == "ignorado_driver":
         text = "Driver não confirmou o ajuste"
     elif state in ("aplicado", "ajustado_driver", "restaurado") and _matches(
-            entry.get("valor_lido"), entry.get("valor_solicitado"), .01):
+            entry.get("valor_lido"), entry.get("valor_solicitado"), .01) and not _matches(entry.get("valor_lido"), 0, .000001):
         text = "Valor confirmado pelo driver"
     elif state in ("aplicado", "ajustado_driver", "restaurado"):
         text = "Solicitado · confira valor real"

@@ -662,7 +662,8 @@ vertical conforme largura. Sem alterar regras/limites de produção.
 Sliders não chamam driver por movimento. Aplicar e verificar envia
 ajustes pelo controlador/worker existente. Indicação distingue
 desconhecido, não suportado e leitura confirmada. Um get() zero sozinho
-não comprova suporte; set() positivo sem readback correspondente não
+não comprova suporte; zero sem evidência anterior de mudança permanece
+ambíguo mesmo após set(). set() positivo sem readback correspondente não
 autoriza salvar uma alteração ao vivo. Recusa de valor não comprova
 ausência de suporte, permite tentar outro valor ou restaurar. Ajustes
 pendentes bloqueiam edição e gravação; restauração usa baseline
