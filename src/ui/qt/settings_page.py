@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import time
-from PySide6.QtCore import Signal, QSize, Qt
+from PySide6.QtCore import Signal, QSize, Qt, QTime
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QFileDialog, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QFileDialog, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget, QTimeEdit,
 )
 from config import (
     CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX,
@@ -280,6 +280,19 @@ class SettingsPage(QWidget):
         self.save_results = QCheckBox("Salvamento automático de NG · últimas 200 fotos")
         for control in (self.automatic, self.tracking, self.save_results):
             form.addWidget(control)
+        form.addWidget(QLabel("TURNOS · HORÁRIO LOCAL"))
+        shift_form = QFormLayout()
+        self.shift_times = []
+        for index in range(1, 4):
+            editor = QTimeEdit()
+            editor.setDisplayFormat("HH:mm")
+            shift_form.addRow(f"Início do {index}º turno", editor)
+            self.shift_times.append(editor)
+        form.addLayout(shift_form)
+        shift_note = QLabel("Cada turno termina no início do próximo. "
+                            "O início do 3º turno é provisório (00:00) até ser ajustado.")
+        shift_note.setWordWrap(True)
+        form.addWidget(shift_note)
         self.save_production = QPushButton("Salvar preferências de produção")
         self.save_production.clicked.connect(self._save_production)
         form.addWidget(self.save_production)
@@ -293,6 +306,7 @@ class SettingsPage(QWidget):
                 automatic=self.automatic.isChecked(),
                 tracking=self.tracking.isChecked(),
                 save_results=self.save_results.isChecked(),
+                shift_starts=[editor.time().toString("HH:mm") for editor in self.shift_times],
             )
             self.changed.emit()
             self.status.setText("Preferências F2 salvas. A validação Qt continua segregada.")
@@ -346,6 +360,8 @@ class SettingsPage(QWidget):
         self.automatic.setChecked(production["automatic"])
         self.tracking.setChecked(production["tracking"])
         self.save_results.setChecked(production["save_results"])
+        for editor, value in zip(self.shift_times, self.session.shift_starts()):
+            editor.setTime(QTime.fromString(value, "HH:mm"))
         self.status.setText("Referências utilizam um snapshot fixo. Confirme o estado físico antes de salvar.")
         self.refresh()
         self.refresh_board_gallery()

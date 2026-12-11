@@ -144,7 +144,7 @@ class F2RuntimeHost(
             self.ultimo_resultado_operacao, project=nome_configuracao,
             total=total, ok_count=ok_count, ng_count=ng_count,
             frame_id=self.camera_ultimo_frame_id, status=status,
-            log_error=self.ultimo_erro_log_producao,
+            log_error=self.ultimo_erro_log_producao, completed_at=momento,
         )
 
     def step(self, frame, frame_id, *, manual=False):

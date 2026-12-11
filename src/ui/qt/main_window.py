@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import datetime
 import time
 
 import numpy as np
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.visual_renderer import criar_pacote_renderizacoes_visuais
+from src.core.f2_shift_counter import F2ShiftCounter
 from src.core.roi_geometry import roi_dentro_imagem
 from src.platform.camera_screenshot import (
     criar_caminho_screenshot_camera, preparar_frame_screenshot_camera, salvar_frame_screenshot_camera,
@@ -275,6 +277,7 @@ class MainWindow(QMainWindow):
         self.engineering = EngineeringSession()
         self._ng_repository = None
         self._production_records = []
+        self._shift_counter = F2ShiftCounter()
 
         root = QWidget()
         root.setObjectName("root")
@@ -359,6 +362,7 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(self.engineering, self._reference_camera_frame, qimage_from_bgr, self.camera)
         self.settings_page.back.connect(self._back_to_dashboard)
         self.settings_page.changed.connect(self._reset_verdict)
+        self.settings_page.changed.connect(self._reload_shift_schedule)
         self.pages.addWidget(self.settings_page)
         from src.ui.qt.reference_editor import ReferenceEditor
         self.reference_page = ReferenceEditor(self.engineering, self._reference_camera_frame, qimage_from_bgr)
@@ -412,6 +416,12 @@ class MainWindow(QMainWindow):
         self.camera.candidate_found.connect(self._camera_candidate)
         self.camera.preview_changed.connect(self._camera_preview)
         self.camera.snapshot_changed.connect(self._camera_snapshot)
+        # Single lightweight clock for both pages, even when capture is stopped.
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setInterval(1000)
+        self._clock_timer.timeout.connect(self._update_clock)
+        self._update_clock()
+        self._clock_timer.start()
 
     def _sync_engineering_actions(self):
         available = self._job is None and self.camera.state in ("idle", "live")
@@ -505,13 +515,37 @@ class MainWindow(QMainWindow):
     def copy_log(self):
         QApplication.clipboard().setText(self.log.toPlainText())
 
-    def _load_production_history(self):
-        # Startup only; read-only never rotates or changes archived files.
+    def _update_clock(self, now=None):
+        now = now or datetime.now()
+        text = now.strftime("%d/%m/%Y  %H:%M:%S")
+        for label in (self.clock_label, self.f2_page.clock_label):
+            if label.text() != text:
+                label.setText(text)
+        self._shift_counter.advance(now)
+        self.f2_page.set_shift_totals(self._shift_counter.key[1], self._shift_counter.totals)
+
+    def _reload_shift_schedule(self):
         try:
+            starts = self.engineering.shift_starts()
+            if starts != self._shift_counter.starts:
+                self._load_production_history()
+        except Exception as exc:
+            self.log.appendPlainText("Horários de turno indisponíveis: " + str(exc))
+
+    def _load_production_history(self):
+        # Startup or explicit schedule change only; never on camera ticks.
+        try:
+            starts = self.engineering.shift_starts()
             repo = ProductionLogRepository(VALIDATION_DIR / "log_producao.txt", read_only=True)
+            counter = F2ShiftCounter(starts)
+            now = datetime.now()
+            counter.restore(repo.obter_inspecoes_retidas(), now)
+            self._shift_counter = counter
             self._show_production_history(repo.obter_ultimas_inspecoes())
+            self._update_clock(now)
         except Exception as exc:
             self.production_log.setPlainText(f"Histórico F2 indisponível: {exc}")
+            self.log.appendPlainText("Não foi possível restaurar os contadores do turno.")
 
     def _show_production_history(self, records, *, note=""):
         self._production_records = list(records)[-10:]
@@ -530,11 +564,15 @@ class MainWindow(QMainWindow):
         self.production_log.setPlainText("\n".join(lines))
 
     def _show_inspection_debug(self, result, *, project, status, total=None, ok_count=None,
-                               ng_count=None, frame_id=None, log_error=None):
+                               ng_count=None, frame_id=None, log_error=None, completed_at=None):
         origin = "F2" if total is not None else "Engenharia (não produtiva)"
         self.log.appendPlainText(f"{origin} · {project or 'rascunho'} · {status}")
         if total is not None:
             self.log.appendPlainText(f"Ciclo {total} · OK {ok_count} · NG {ng_count} · frame {frame_id}")
+            if completed_at is not None:
+                now = datetime.now()
+                self._shift_counter.record(status, completed_at, now)
+                self._update_clock(now)
         if result is not None:
             self.log.appendPlainText(f"Tempo do motor: {result.elapsed_seconds * 1000:.1f} ms")
             for item in result.results:
@@ -663,6 +701,7 @@ class MainWindow(QMainWindow):
             self.resume_live()
         draft = self.engineering.draft
         self._f2_leave_requested = False
+        self._update_clock()
         self.f2_page.start(draft.name, draft.resolution, len(draft.rois),
                            automatic=carregar_analise_automatica_f2(self.engineering.repository))
         self.pages.setCurrentWidget(self.f2_page)
@@ -1203,6 +1242,9 @@ class MainWindow(QMainWindow):
         self.brand_status = QLabel("MODO OFFLINE")
         self.brand_status.setObjectName("expertsNetwork")
         row.addWidget(self.brand_status)
+        self.clock_label = QLabel()
+        self.clock_label.setObjectName("expertsNetwork")
+        row.addWidget(self.clock_label)
         return bar
 
     def _toolbar(self):
@@ -1373,6 +1415,7 @@ class MainWindow(QMainWindow):
             self.status.setText("Finalizando gravação das fotografias NG. Feche após a conclusão.")
             event.ignore()
             return
+        self._clock_timer.stop()
         super().closeEvent(event)
 
 

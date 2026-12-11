@@ -130,6 +130,31 @@ class DashboardParityTests(unittest.TestCase):
         self.assertNotIn("confiança", window.production_log.toPlainText())
         self.assertIsNot(window.log, window.production_log)
 
+    def test_shift_clock_resets_only_visible_totals_and_preserves_hold(self):
+        from datetime import datetime
+        window = self.make_window()
+        before = datetime(2026,12,11,16,32,59)
+        after = datetime(2026,12,11,16,33,0)
+        window._shift_counter.record("NG", before, before)
+        window._update_clock(before)
+        page = window.f2_page
+        page.start("TESTE", (640,480), 1, automatic=True)
+        page.show_result(False, .012, ("LED_001",), 18, 17, 1)
+        page.set_cycle_hold(True)
+        self.assertEqual(["1","0","1"], [label.text() for label in page.metrics])
+        window._update_clock(after)
+        self.assertEqual(["0","0","0"], [label.text() for label in page.metrics])
+        self.assertEqual("REPROVADO", page.verdict.text())
+        self.assertTrue(page._cycle_hold)
+        self.assertEqual("2º TURNO", page.shift_label.text())
+        self.assertEqual("11/12/2026  16:33:00", window.clock_label.text())
+        self.assertEqual(window.clock_label.text(), page.clock_label.text())
+        page.show_waiting(1,18,17,1)
+        self.assertEqual(["0","0","0"], [label.text() for label in page.metrics])
+        window._shift_counter.record("OK", after, after)
+        window._update_clock(after)
+        self.assertEqual(["1","1","0"], [label.text() for label in page.metrics])
+
     def test_verdict_strip_and_compact_log(self):
         window = self.make_window()
         self.assertEqual("NO AGUARDO", window.verdict.text())

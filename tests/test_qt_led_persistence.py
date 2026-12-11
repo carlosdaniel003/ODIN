@@ -221,6 +221,16 @@ class QtPersistenceTests(unittest.TestCase):
                 self.session.save_production_settings(automatic=True, tracking=True, save_results=False)
         self.assertEqual(before, self.repo.carregar_configuracao_estrita())
 
+    def test_shift_schedule_is_persisted_and_validated(self):
+        self.session.save_production_settings(automatic=True, tracking=False, save_results=True,
+                                              shift_starts=("06:45","16:33","23:45"))
+        self.assertEqual(("06:45","16:33","23:45"),self.session.shift_starts())
+        before = self.repo.config_file.read_bytes()
+        with self.assertRaises(ValueError):
+            self.session.save_production_settings(automatic=False, tracking=False, save_results=False,
+                                                  shift_starts=("06:45","16:33","16:33"))
+        self.assertEqual(before,self.repo.config_file.read_bytes())
+
     def test_polygon_editor_and_camera_settings(self):
         import numpy as np
         from src.ui.qt.engineering_pages import RoiPage

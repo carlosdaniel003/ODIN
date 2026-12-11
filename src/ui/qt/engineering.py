@@ -16,6 +16,7 @@ from src.infra.image_io import salvar_imagem_opencv, carregar_imagem_opencv
 from src.platform.led_project_preview_store import definir_preview_projeto_led
 
 from src.core.operation_engine import OperationEngine
+from src.core.f2_shift_counter import DEFAULT_SHIFT_STARTS, normalize_shift_starts
 from src.core.roi_geometry import roi_dentro_imagem
 from src.core.visual_renderer import criar_pacote_renderizacoes_visuais
 from src.infra.config_repository import ConfigRepository
@@ -376,7 +377,11 @@ class EngineeringSession:
             "save_results": self.repository.obter_salvar_resultados_analise(),
         }
 
-    def save_production_settings(self, *, automatic, tracking, save_results):
+    def shift_starts(self):
+        settings = self._strict_config().get("settings", {})
+        return normalize_shift_starts(settings.get("f2_shift_starts", DEFAULT_SHIFT_STARTS))
+
+    def save_production_settings(self, *, automatic, tracking, save_results, shift_starts=None):
         # Preserve the canonical settings keys; publish all three together.
         cfg = self._strict_config()
         settings = cfg.setdefault("settings", {})
@@ -387,6 +392,8 @@ class EngineeringSession:
             F2_OBJECT_TRACKING_SETTING_KEY: bool(tracking),
             "save_analysis_results": bool(save_results),
         })
+        if shift_starts is not None:
+            settings["f2_shift_starts"] = list(normalize_shift_starts(shift_starts))
         escrever_configuracao(self.repository, cfg)
 
     def camera_settings(self):

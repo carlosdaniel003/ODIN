@@ -537,6 +537,22 @@ O fechamento Qt aguarda fila vazia para não perder evidência pendente.
 CI do tema anterior aprovada em Windows/Linux (48824277351); novos testes
 e validação física pendentes.
 
+### Contadores visíveis F2 por turno e relógio local
+
+A projeção de contadores no painel F2 é derivada exclusivamente dos
+despachos concluídos, com timestamp do registro canônico. Troca de turno
+zera apenas essa projeção; contadores do host, log, evidência e latch de
+retirada permanecem intactos. Uma análise que termina na troca pertence
+ao turno de conclusão, e eventos tardios do turno anterior não contaminam
+o novo. Configurações de produção permitem três inícios em ordem circular.
+Defaults 06:45, 16:33 e 00:00 (terceiro provisório, horário real não informado).
+Uma única QTimer de 1 s atualiza data/hora local nas duas telas, inclusive
+offline, e a projeção; sem executar visão ou I/O. Reinício/nova configuração
+recupera contagem dos registros retidos na pasta de validação. A recuperação
+não inclui registros que já tenham sido rotacionados ou cuja escrita falhou.
+Não modifica a classificação nem o histórico original. CI anterior aprovada
+em Windows/Linux (48826121398); novo gate e reteste físico pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

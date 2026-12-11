@@ -32,6 +32,13 @@ class F2OperationPage(QWidget):
         title = QLabel("PRODUÇÃO F2")
         title.setObjectName("expertsHeading")
         heading.addWidget(title, 1)
+        self.clock_label = QLabel()
+        self.clock_label.setObjectName("expertsNetwork")
+        heading.addWidget(self.clock_label)
+        self.shift_label = QLabel()
+        self.shift_label.setObjectName("expertsHeading")
+        heading.addWidget(self.shift_label)
+        self._shift_totals = None
         self.back_button = QPushButton("Voltar à parametrização")
         self.back_button.clicked.connect(self.back.emit)
         heading.addWidget(self.back_button)
@@ -128,9 +135,19 @@ class F2OperationPage(QWidget):
         self._fit_verdict_text()
         self.detail.setText(detail)
 
+    def set_shift_totals(self, shift_number, totals):
+        self._shift_totals = tuple(totals)
+        self.shift_label.setText(f"{shift_number}º TURNO")
+        self._set_counters(*totals)
+
     def _set_counters(self, total, ok_count, ng_count):
-        for label, count in zip(self.metrics, (total, ok_count, ng_count)):
-            label.setText(str(count if count is not None else 0))
+        # The runtime still publishes session totals. The Qt operator display
+        # uses the shift projection when supplied by the window.
+        values = self._shift_totals if self._shift_totals is not None else (total, ok_count, ng_count)
+        for label, count in zip(self.metrics, values):
+            text = str(count if count is not None else 0)
+            if label.text() != text:
+                label.setText(text)
 
     def _clear_result(self):
         self._last_result_ok = None

@@ -189,6 +189,11 @@ class ProductionLogRepository:
             for registro in self._ler_registros_arquivo(caminho):
                 self._registros_recentes.append(registro)
 
+    def obter_inspecoes_retidas(self) -> list[dict]:
+        """Read all retained records for shift restoration, outside the live loop."""
+        return [registro for caminho in self._listar_arquivos_log()
+                for registro in self._ler_registros_arquivo(caminho)]
+
     def obter_ultimas_inspecoes(self, limite: int = 10) -> list[dict]:
         limite = max(0, int(limite))
         if limite == 0:
