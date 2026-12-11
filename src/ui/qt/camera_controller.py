@@ -73,6 +73,11 @@ class CameraController(QObject):
         self.master_resolution = None
         self.candidates = {}
         self._automatic = False
+        self._scan_more = None
+        self._choice_at = None
+        self._released_at = None
+        self._service_at = None
+        self._connect_duration = None
         self._pending = None
         self._deadline = None
         self._last_frame_id = -1
@@ -164,6 +169,10 @@ class CameraController(QObject):
             self._status("O perfil industrial Linux exige projeto de 640 × 480. Selecione outro projeto.")
             return
         self._automatic = automatic
+        self._scan_more = (threading.Event()
+                           if sys.platform.startswith("win") and not automatic
+                           and self.search is executar_busca_camera_em_background else None)
+        self._choice_at = self._released_at = self._service_at = self._connect_duration = None
         self.candidates.clear()
         self._last_previews.clear()
         self._events = queue.Queue()
@@ -177,7 +186,8 @@ class CameraController(QObject):
 
         def scan():
             try:
-                self.search(self._stop, self._events, self._previews, self._lock, self._released)
+                options = {"continuar_busca": self._scan_more} if self._scan_more is not None else {}
+                self.search(self._stop, self._events, self._previews, self._lock, self._released, **options)
             except Exception as exc:
                 self._events.put(("error", str(exc)))
             finally:
@@ -185,11 +195,21 @@ class CameraController(QObject):
 
         self.pool.start(_Task(scan))
 
+    def can_search_more(self):
+        return (self.state == "discovering" and bool(self.candidates)
+                and self._scan_more is not None and not self._scan_more.is_set())
+
+    def search_more(self):
+        if self.can_search_more():
+            self._scan_more.set()
+            self._status("Procurando outras câmeras…")
+
     def choose(self, index):
         if self.state != "discovering" or index not in self.candidates:
             return
         backend, resolution = self.candidates[index]
         self._pending = (index, backend, resolution)
+        self._choice_at = time.monotonic()
         self._stop.set()
         self._set_state("handoff")
         self._status(f"Câmera {index} selecionada. Aguardando liberação da prévia…")
@@ -230,13 +250,19 @@ class CameraController(QObject):
             # A confirmação de release é obrigatória em ambas as plataformas.
             # Nunca abrir outra captura por timeout de um driver bloqueado.
             if not self._released.is_set() or self.pool.activeThreadCount():
+                if self.state == "handoff" and self._choice_at is not None:
+                    elapsed = time.monotonic() - self._choice_at
+                    if elapsed >= 2:
+                        self._status(f"Aguardando liberação da prévia · {elapsed:.0f}s.")
                 return
             if self.state == "canceling":
                 self._set_state("idle")
                 self._status("Seleção cancelada. Câmera parada.")
                 return
             if self._deadline is None:
-                self._deadline = time.monotonic() + self.settle(self._pending[1])
+                self._released_at = time.monotonic()
+                self._deadline = self._released_at + self.settle(self._pending[1])
+                self._status("Prévia liberada · preparando abertura do dispositivo…")
             if time.monotonic() >= self._deadline:
                 self._start_live()
         elif self.state == "live":
@@ -244,7 +270,18 @@ class CameraController(QObject):
             if snap.frame is not None:
                 self._last_frame_id = snap.frame_id
             self.snapshot_changed.emit(snap)
-            self._status(f"Câmera {self.index} · {snap.mensagem}")
+            suffix = ""
+            if self._choice_at is not None and self._service_at is not None:
+                if self._connect_duration is None and snap.frame is not None and getattr(snap, "estado", None) == "conectada":
+                    self._connect_duration = time.monotonic() - self._choice_at
+                    release = self._released_at - self._choice_at
+                    opening = time.monotonic() - self._service_at
+                    suffix = f" · abertura {self._connect_duration:.2f}s (liberação {release:.2f}s, serviço {opening:.2f}s)"
+                elif self._connect_duration is None:
+                    suffix = f" · abertura {time.monotonic() - self._choice_at:.0f}s"
+                else:
+                    suffix = f" · abertura {self._connect_duration:.2f}s"
+            self._status(f"Câmera {self.index} · {snap.mensagem}{suffix}")
         elif self.state == "stopping":
             elapsed = time.monotonic() - self._stop_started_at
             if not self._stop_done.is_set() or self.pool.activeThreadCount():
@@ -283,7 +320,8 @@ class CameraController(QObject):
                     self._automatic = False
                     self.choose(index)
                     return
-                self._status("Selecione a câmera pelo preview.")
+                self._status("Selecione a câmera pelo preview ou busque outras câmeras."
+                             if self.can_search_more() else "Selecione a câmera pelo preview.")
             elif kind == "concluida":
                 if self._automatic:
                     self._automatic = False
@@ -315,6 +353,7 @@ class CameraController(QObject):
             if self.master_resolution is not None:
                 self.service.definir_resolucao_travada(*self.master_resolution)
             # iniciar() do serviço threaded apenas inicia seu worker.
+            self._service_at = time.monotonic()
             self.service.iniciar()
         except Exception as exc:
             if self.service is not None:

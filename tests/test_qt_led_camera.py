@@ -72,6 +72,55 @@ class QtLedCameraTests(unittest.TestCase):
             pool.waitForDone(5000)
             camera.timer.stop()
 
+    def test_manual_selector_does_not_probe_other_indices_without_request(self):
+        import queue
+        import threading
+        import numpy as np
+        from unittest.mock import patch
+        from src.platform import responsive_camera_selection as responsive
+
+        for request_more in (False, True):
+            with self.subTest(request_more=request_more):
+                stop, released, more = threading.Event(), threading.Event(), threading.Event()
+                events, previews, lock = queue.Queue(), {}, threading.RLock()
+                opened, closed = [], []
+                frame = np.zeros((80, 100, 3), dtype=np.uint8)
+                class Capture:
+                    def read(self):
+                        return True, frame
+                    def release(self):
+                        closed.append(0)
+                def open_preview(index):
+                    opened.append(index)
+                    if index == 0:
+                        return Capture(), "DirectShow", frame
+                    stop.set()
+                    return None, None, None
+                with patch.object(responsive, "abrir_camera_preview", side_effect=open_preview), \
+                     patch.object(responsive, "CAMERA_SELECTOR_MAX_PREVIEWS", 2), \
+                     patch.object(responsive, "CAMERA_SELECTOR_SCAN_MAX_INDEX", 1):
+                    worker = threading.Thread(target=responsive.executar_busca_camera_em_background,
+                                              args=(stop, events, previews, lock, released),
+                                              kwargs={"continuar_busca": more}, daemon=True)
+                    worker.start()
+                    try:
+                        self.wait(lambda: 0 in previews)
+                        time.sleep(.12)
+                        self.assertEqual([0], opened)
+                        self.assertFalse(released.is_set())
+                        if request_more:
+                            more.set()
+                            self.wait(lambda: released.is_set())
+                            self.assertEqual([0, 1], opened)
+                        else:
+                            stop.set()
+                            self.wait(lambda: released.is_set())
+                            self.assertEqual([0], opened)
+                    finally:
+                        stop.set()
+                        worker.join(3)
+                    self.assertEqual([0], closed)
+
     def test_stop_signals_capture_before_shared_pool_is_available(self):
         from src.ui.qt.camera_controller import CameraController, _Task
         import threading
@@ -119,7 +168,7 @@ class QtLedCameraTests(unittest.TestCase):
         import numpy as np
         from unittest.mock import patch
 
-        service = ThreadedDesktopCameraService()
+        service = ThreadedDesktopCameraService(indice_camera=0, largura=160, altura=120, fps=20)
         frame = np.zeros((120,160,3), dtype=np.uint8)
         class Capture:
             def read(self):

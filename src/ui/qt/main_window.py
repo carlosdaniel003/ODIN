@@ -898,6 +898,10 @@ class MainWindow(QMainWindow):
         title = QLabel("SELECIONAR CÂMERA")
         title.setObjectName("imageHeading")
         heading.addWidget(title, 1)
+        self.camera_search_more = QPushButton("Buscar outras câmeras")
+        self.camera_search_more.clicked.connect(self._search_more_cameras)
+        self.camera_search_more.setVisible(False)
+        heading.addWidget(self.camera_search_more)
         self.camera_back = QPushButton("Voltar")
         self.camera_back.clicked.connect(self.camera.stop)
         heading.addWidget(self.camera_back)
@@ -924,7 +928,12 @@ class MainWindow(QMainWindow):
         self.camera.set_master_resolution(self.engineering.draft.resolution)
         self.camera.discover(automatic=automatic)
 
+    def _search_more_cameras(self):
+        self.camera.search_more()
+        self.camera_search_more.setVisible(False)
+
     def _camera_candidate(self, index, backend, resolution):
+        self.camera_search_more.setVisible(self.camera.can_search_more())
         card = QFrame()
         card.setObjectName("toolbarCard")
         layout = QVBoxLayout(card)
@@ -961,6 +970,7 @@ class MainWindow(QMainWindow):
         self.buttons[1].setEnabled(state in ("idle", "live") and self._job is None)
         self.buttons[1].setText("Parar câmera" if state == "live" else "Tela ao vivo")
         self.camera_back.setEnabled(state in ("discovering", "handoff"))
+        self.camera_search_more.setVisible(self.camera.can_search_more())
         if state in ("live", "stopping", "stop_error"):
             self._resume_deadline = None
         if state == "live":

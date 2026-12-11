@@ -354,6 +354,22 @@ O timer existente informa duração e se aguarda serviço/driver ou thread.
 Nova captura segue bloqueada até confirmação do encerramento; não declara
 release por timeout. Reteste físico e CI pendentes.
 
+### Reconexão Qt — seleção manual sem sondagem concorrente
+
+Relato: após parar e selecionar novamente câmera 0 com preview válido,
+a câmera ao vivo demora a abrir. O seletor Windows anterior prosseguia
+para índices desconhecidos após apenas 1,2 s, podendo bloquear em open/read
+e impedir o handoff até release. A seleção manual Qt mantém a primeira
+câmera comprovada em preview; só investiga outros índices quando o operador
+aciona Buscar outras câmeras. Reutiliza a mesma rotina/worker de descoberta,
+sem novo timer ou thread. A seleção automática inicial e o Tk/Linux mantêm
+seu comportamento. O handoff ainda exige release e assentamento, preserva
+backend preferido e resolução mestre; não transfere handles entre threads.
+A UI registra duração da escolha até primeiro frame real, discriminando
+liberação e abertura do serviço; tempo físico ainda não medido. CI pendente.
+Corrigido também fixture do teste de parada: construtor exige índice,
+largura, altura e FPS; assertivas comportamentais mantidas.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

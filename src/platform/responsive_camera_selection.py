@@ -61,9 +61,31 @@ def executar_busca_camera_em_background(
     previews: dict[int, str],
     previews_lock: threading.RLock,
     released_event: threading.Event,
+    *,
+    continuar_busca: threading.Event | None = None,
 ) -> None:
-    """Mantém VideoCapture/open/read completamente fora do event loop do Tk."""
+    """Mantém VideoCapture/open/read fora da interface; busca adicional opcional."""
     captures: dict[int, object] = {}
+
+    def atualizar_previews():
+        inicio = time.monotonic()
+        for indice, capture in tuple(captures.items()):
+            if stop_event.is_set():
+                break
+            try:
+                sucesso, frame = capture.read()
+            except Exception:
+                sucesso, frame = False, None
+            if stop_event.is_set():
+                break
+            if not sucesso or frame is None or getattr(frame, "size", 0) <= 0:
+                continue
+            dados = _codificar_preview(frame)
+            if dados is not None:
+                with previews_lock:
+                    previews[int(indice)] = dados
+        stop_event.wait(max(0.01, 0.075 - (time.monotonic() - inicio)))
+
     try:
         for indice in range(CAMERA_SELECTOR_SCAN_MAX_INDEX + 1):
             if stop_event.is_set() or len(captures) >= CAMERA_SELECTOR_MAX_PREVIEWS:
@@ -94,7 +116,14 @@ def executar_busca_camera_em_background(
                 str(backend or ""),
                 (int(primeiro_frame.shape[1]), int(primeiro_frame.shape[0])),
             ))
-            if (
+            if len(captures) == 1 and continuar_busca is not None:
+                # A escolha da câmera já comprovada não deve competir com
+                # VideoCapture/open de índices ainda desconhecidos.
+                while not stop_event.is_set() and not continuar_busca.is_set():
+                    atualizar_previews()
+                if stop_event.is_set():
+                    break
+            elif (
                 sys.platform.startswith("win")
                 and len(captures) == 1
                 and stop_event.wait(CAMERA_SELECTOR_WINDOWS_FIRST_CHOICE_GRACE_S)
@@ -104,26 +133,7 @@ def executar_busca_camera_em_background(
         eventos.put(("concluida", len(captures)))
 
         while captures and not stop_event.is_set():
-            inicio = time.monotonic()
-            for indice, capture in tuple(captures.items()):
-                if stop_event.is_set():
-                    break
-                try:
-                    sucesso, frame = capture.read()
-                except Exception:
-                    sucesso, frame = False, None
-                if not sucesso or frame is None or getattr(frame, "size", 0) <= 0:
-                    continue
-
-                dados = _codificar_preview(frame)
-                if dados is not None:
-                    with previews_lock:
-                        previews[int(indice)] = dados
-
-            # O seletor não precisa renderizar duas câmeras a 30/60 FPS.
-            # Limitamos o trabalho para manter CPU disponível para o ODIN.
-            decorrido = time.monotonic() - inicio
-            stop_event.wait(max(0.01, 0.075 - decorrido))
+            atualizar_previews()
     finally:
         for capture in tuple(captures.values()):
             try:
