@@ -113,6 +113,23 @@ class DashboardParityTests(unittest.TestCase):
         for state, color in (("NA", "#505862"), ("OK", "#15803D"), ("NG", "#B91C1C")):
             self.assertIn(f"background-color: {color}", f2_result_panel_style(state))
 
+    def test_dashboard_two_independent_logs_receive_completed_inspection(self):
+        from types import SimpleNamespace
+        window = self.make_window()
+        records = [{"data": "11/12/2026", "hora": "10:00:00", "configuracao": "TESTE",
+                    "status": "NG", "leds_apagados": ("LED_001",), "alteracao": "TOTAL 1 | OK 0 | NG 1"}]
+        result = SimpleNamespace(ok=False, elapsed_seconds=.012,
+                                 results=(SimpleNamespace(id="LED_001", status="APAGADO", confianca=.98),))
+        window._f2_frame_completed(([("set_history", (records,), {}),
+                                     ("set_inspection_debug", (result,),
+                                      {"project": "TESTE", "status": "NG", "total": 1,
+                                       "ok_count": 0, "ng_count": 1, "frame_id": 17})], True))
+        self.assertIn("LED_001: APAGADO", window.log.toPlainText())
+        self.assertIn("12.0 ms", window.log.toPlainText())
+        self.assertIn("TOTAL 1 | OK 0 | NG 1", window.production_log.toPlainText())
+        self.assertNotIn("confiança", window.production_log.toPlainText())
+        self.assertIsNot(window.log, window.production_log)
+
     def test_verdict_strip_and_compact_log(self):
         window = self.make_window()
         self.assertEqual("NO AGUARDO", window.verdict.text())

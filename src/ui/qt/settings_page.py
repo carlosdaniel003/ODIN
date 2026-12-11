@@ -277,7 +277,7 @@ class SettingsPage(QWidget):
         form.addWidget(note)
         self.automatic = QCheckBox("Análise automática")
         self.tracking = QCheckBox("Rastreamento automático da placa")
-        self.save_results = QCheckBox("Salvar resultados de análise (runtime legado)")
+        self.save_results = QCheckBox("Salvamento automático de NG · últimas 200 fotos")
         for control in (self.automatic, self.tracking, self.save_results):
             form.addWidget(control)
         self.save_production = QPushButton("Salvar preferências de produção")

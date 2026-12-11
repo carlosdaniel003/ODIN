@@ -24,11 +24,14 @@ class ResultRepository:
     """Salva somente fotografias NG sem bloquear a thread da interface."""
 
     MAX_FOTOS_PENDENTES = 8
+    MAX_FOTOS_NG = 200
     QUALIDADE_JPEG = 90
     COR_NG_BGR = (255, 0, 0)
     COR_POUCA_LUZ_BGR = (0, 165, 255)
 
-    def __init__(self) -> None:
+    def __init__(self, ng_directory: Path | None = None) -> None:
+        self._ng_directory = Path(ng_directory) if ng_directory is not None else None
+        self._closed = False
         self._fila_fotos_ng: Queue = Queue(
             maxsize=self.MAX_FOTOS_PENDENTES
         )
@@ -168,10 +171,36 @@ class ResultRepository:
             )
             self._worker_fotos_ng.start()
 
+    def _limpar_fotos_ng_antigas(self, pasta: Path) -> None:
+        # Only automatic JPEGs owned by this repository; never touch reference
+        # photos, screenshots, manually named files or other directories.
+        padrao = r"ng_\d{8}_\d{6}_\d{6}_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+\.jpg"
+        arquivos = sorted(
+            (p for p in pasta.glob("ng_*.jpg")
+             if re.fullmatch(padrao, p.name) and p.is_file() and not p.is_symlink()),
+            key=lambda p: p.name,
+        )
+        for caminho in arquivos[:max(0, len(arquivos) - self.MAX_FOTOS_NG)]:
+            caminho.unlink(missing_ok=True)
+
+    def close_when_idle(self) -> bool:
+        """Called by the owning Qt window after all producers have stopped."""
+        if self._closed:
+            return True
+        if self._fila_fotos_ng.unfinished_tasks:
+            return False
+        self._closed = True
+        self._fila_fotos_ng.put_nowait(None)
+        return True
+
     def _processar_fila_fotos_ng(self) -> None:
         while True:
             tarefa = self._fila_fotos_ng.get()
+            if tarefa is None:
+                self._fila_fotos_ng.task_done()
+                return
             caminho, imagem_original, resultados_led = tarefa
+            temporario = caminho.with_suffix(".tmp")
             try:
                 caminho.parent.mkdir(parents=True, exist_ok=True)
                 imagem_ng = self.criar_visualizacao_ng(
@@ -186,13 +215,20 @@ class ResultRepository:
                 if not sucesso:
                     raise OSError("OpenCV não codificou a fotografia NG.")
 
-                buffer.tofile(str(caminho))
+                # Publish a complete JPEG before removing the oldest evidence.
+                buffer.tofile(str(temporario))
+                temporario.replace(caminho)
+                self._limpar_fotos_ng_antigas(caminho.parent)
                 self.ultimo_erro_salvamento_ng = None
             except Exception as erro:
                 self.ultimo_erro_salvamento_ng = (
                     f"{type(erro).__name__}: {erro}"
                 )
             finally:
+                try:
+                    temporario.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 self._fila_fotos_ng.task_done()
 
     def salvar_foto_ng_assincrona(
@@ -204,7 +240,7 @@ class ResultRepository:
         projeto: str = "",
         momento: datetime | None = None,
     ) -> OutputPaths:
-        if not salvar_resultados_analise:
+        if not salvar_resultados_analise or self._closed:
             return OutputPaths()
         if imagem_original is None or getattr(imagem_original, "size", 0) == 0:
             return OutputPaths()
@@ -224,8 +260,7 @@ class ResultRepository:
         )
         timestamp = momento.strftime("%Y%m%d_%H%M%S_%f")
         caminho = (
-            RESULTS_DIR
-            / "ng"
+            (self._ng_directory if self._ng_directory is not None else RESULTS_DIR / "ng")
             / f"ng_{timestamp}_{origem_arquivo}_{projeto_arquivo}.jpg"
         )
 

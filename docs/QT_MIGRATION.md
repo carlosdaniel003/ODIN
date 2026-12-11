@@ -517,6 +517,26 @@ a paleta, ícone real renderizado e as cores semafóricas preservadas.
 CI anterior do painel F2 aprovada em Windows/Linux (48807468190).
 Novo gate e validação visual no equipamento pendentes.
 
+### Debug técnico, log de produção e retenção de fotografias NG
+
+Painéis distintos no dashboard Qt com cópia independente. O log F2 usa
+o ProductionLogRepository existente (1.000 registros/arquivo e 10
+arquivos, visualização das últimas dez inspeções); eventos do port
+publicam o registro persistido e debug do mesmo despacho concluído,
+sem sondagem ou reclassificação. Análise manual atualiza debug e informa
+no painel que não constitui ciclo produtivo. Os logs e fotos Qt seguem
+segregados em data/logs/qt_f2_validation; histórico lido sem escrita
+na inicialização. A opção existente de salvamento NG habilita evidência
+da engenharia e F2 Qt, no mesmo ResultRepository por janela. Fila
+limitada e worker existentes; a publicação JPEG usa arquivo temporário
+e, após sucesso, remove somente JPEGs automáticos mais antigos acima
+de 200, ordenados pelo timestamp do nome. A mesma retenção vale para
+o diretório NG canônico legado; fotos manuais, calibrações e F3 não são
+migradas. Sem criação de outro logger, scheduler ou regra de julgamento.
+O fechamento Qt aguarda fila vazia para não perder evidência pendente.
+CI do tema anterior aprovada em Windows/Linux (48824277351); novos testes
+e validação física pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

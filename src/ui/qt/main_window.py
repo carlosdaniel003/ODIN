@@ -22,13 +22,15 @@ from src.app import INTERVALO_RENDERIZACOES_CAMERA_MS
 from src.ui.main_window_parts.image.rotacao_visual_principal import proxima_rotacao_visual
 from src.ui.qt.dashboard_widgets import ClickableImage, ImageViewer, paint_guides, dashboard_verdict_style
 from src.infra.image_io import carregar_imagem_opencv
+from src.infra.production_log_repository import ProductionLogRepository
+from src.infra.result_repository import ResultRepository
 from src.ui.qt.camera_controller import CameraController
 from src.ui.qt.engineering import EngineeringSession, analyze_snapshot
 from src.ui.qt.engineering_pages import ProjectPage, RoiPage
 from src.ui.qt.settings_page import SettingsPage
 from src.ui.qt.f2_calibration_page import F2CalibrationPage
 from src.ui.qt.f2_operation_page import F2OperationPage
-from src.ui.qt.f2_validation import F2FrameJob, ValidationSession
+from src.ui.qt.f2_validation import F2FrameJob, ValidationSession, VALIDATION_DIR
 from src.platform.f2_automatic_analysis import carregar_analise_automatica_f2
 from src.platform.f2_object_tracking import carregar_rastreamento_automatico_f2
 from src.ui.qt.odin_chrome import BrandTitle, HeaderTrace
@@ -212,15 +214,24 @@ class _Screenshot(QRunnable):
 
 
 class _AnalyzeImage(QRunnable):
-    def __init__(self, frame, inputs):
+    def __init__(self, frame, inputs, *, result_repository=None, project=""):
         super().__init__()
         self.frame = frame
         self.inputs = inputs
+        self.result_repository = result_repository
+        self.project = project
+        self.ng_warning = None
         self.signals = _ImageSignals()
 
     def run(self):
         try:
             result, images = analyze_snapshot(self.frame, self.inputs)
+            if not result.ok and self.result_repository is not None:
+                try:
+                    self.result_repository.salvar_foto_ng_assincrona(
+                        self.frame, result.results, True, origem="engenharia_qt", projeto=self.project)
+                except Exception as exc:
+                    self.ng_warning = f"Falha ao enfileirar foto NG: {exc}"
             payload = (result, {key: qimage_from_bgr(value) for key, value in images.items()
                                 if value is not None})
         except Exception as exc:
@@ -262,6 +273,8 @@ class MainWindow(QMainWindow):
         self._source_details = "Imagem: —\nResolução: —"
         self._frozen = False
         self.engineering = EngineeringSession()
+        self._ng_repository = None
+        self._production_records = []
 
         root = QWidget()
         root.setObjectName("root")
@@ -318,26 +331,14 @@ class MainWindow(QMainWindow):
         sidebar.setMaximumWidth(340)
         workspace.addWidget(sidebar, 0, 1, 2, 1)
 
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        self.log.setMaximumBlockCount(100)
+        debug, self.log = self._diagnostic_panel("DEBUG TÉCNICO")
+        self.log.setMaximumBlockCount(500)
         self.log.setPlainText("Interface Qt inicializada. Nenhuma análise ou câmera em execução.")
-        debug = QFrame()
-        debug.setObjectName("diagnosisCard")
-        debug_layout = QVBoxLayout(debug)
-        debug_layout.setContentsMargins(8, 6, 8, 6)
-        heading = QLabel("LOG E DIAGNÓSTICO")
-        heading.setObjectName("imageHeading")
-        log_header = QHBoxLayout()
-        log_header.addWidget(heading, 1)
-        copy_log = QPushButton(odin_icon("copy"), "Copiar log")
-        copy_log.clicked.connect(self.copy_log)
-        log_header.addWidget(copy_log)
-        debug_layout.addLayout(log_header)
-        self.log.setMinimumHeight(36)
-        self.log.setMaximumHeight(64)
-        debug_layout.addWidget(self.log)
+        production, self.production_log = self._diagnostic_panel("LOG DE PRODUÇÃO")
+        self.production_log.setMaximumBlockCount(100)
+        self.production_log.setPlainText("F2 Qt · validação segregada. Nenhum registro carregado.")
         sidebar_layout.addWidget(debug)
+        sidebar_layout.addWidget(production)
         self.verdict = QLabel()
         self.verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.verdict.setMinimumHeight(35)
@@ -478,8 +479,80 @@ class MainWindow(QMainWindow):
         elif self.pages.currentWidget() is self.f2_page:
             self.close_f2()
 
+    @staticmethod
+    def _diagnostic_panel(title):
+        panel = QFrame()
+        panel.setObjectName("diagnosisCard")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(8, 6, 8, 6)
+        header = QHBoxLayout()
+        heading = QLabel(title)
+        heading.setObjectName("imageHeading")
+        header.addWidget(heading, 1)
+        field = QPlainTextEdit()
+        field.setReadOnly(True)
+        field.setMinimumHeight(36)
+        field.setMaximumHeight(64)
+        copy = QPushButton(odin_icon("copy"), "")
+        copy.setToolTip("Copiar " + title.lower())
+        copy.setAccessibleName("Copiar " + title.lower())
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(field.toPlainText()))
+        header.addWidget(copy)
+        layout.addLayout(header)
+        layout.addWidget(field)
+        return panel, field
+
     def copy_log(self):
         QApplication.clipboard().setText(self.log.toPlainText())
+
+    def _load_production_history(self):
+        # Startup only; read-only never rotates or changes archived files.
+        try:
+            repo = ProductionLogRepository(VALIDATION_DIR / "log_producao.txt", read_only=True)
+            self._show_production_history(repo.obter_ultimas_inspecoes())
+        except Exception as exc:
+            self.production_log.setPlainText(f"Histórico F2 indisponível: {exc}")
+
+    def _show_production_history(self, records, *, note=""):
+        self._production_records = list(records)[-10:]
+        lines = ["F2 Qt · validação segregada"]
+        if note:
+            lines.append(note)
+        for record in reversed(self._production_records):
+            lines.extend((
+                f"{record['data']} {record['hora']} · {record['configuracao']} · {record['status']}",
+                "LEDs apagados: " + (", ".join(record.get("leds_apagados", ())) or "NENHUM"),
+                record.get("alteracao", ""),
+                "",
+            ))
+        if not self._production_records:
+            lines.append("Nenhuma inspeção F2 registrada.")
+        self.production_log.setPlainText("\n".join(lines))
+
+    def _show_inspection_debug(self, result, *, project, status, total=None, ok_count=None,
+                               ng_count=None, frame_id=None, log_error=None):
+        origin = "F2" if total is not None else "Engenharia (não produtiva)"
+        self.log.appendPlainText(f"{origin} · {project or 'rascunho'} · {status}")
+        if total is not None:
+            self.log.appendPlainText(f"Ciclo {total} · OK {ok_count} · NG {ng_count} · frame {frame_id}")
+        if result is not None:
+            self.log.appendPlainText(f"Tempo do motor: {result.elapsed_seconds * 1000:.1f} ms")
+            for item in result.results:
+                confidence = getattr(item, "confianca", None)
+                suffix = f" · confiança {confidence:.1%}" if confidence is not None else ""
+                self.log.appendPlainText(f"{item.id}: {item.status}{suffix}")
+                motives = getattr(item, "motivos", None)
+                if motives:
+                    self.log.appendPlainText("  " + "; ".join(map(str, motives)))
+        if log_error:
+            self.log.appendPlainText("Falha no log de produção: " + str(log_error))
+        if self._ng_repository is not None and self._ng_repository.ultimo_erro_salvamento_ng:
+            self.log.appendPlainText("Foto NG: " + self._ng_repository.ultimo_erro_salvamento_ng)
+
+    def _get_ng_repository(self):
+        if self._ng_repository is None:
+            self._ng_repository = ResultRepository(VALIDATION_DIR / "ng")
+        return self._ng_repository
 
     def restore_active_project(self):
         try:
@@ -628,7 +701,9 @@ class MainWindow(QMainWindow):
         self._f2_session = ValidationSession(
             self.engineering.repository, draft.name, inputs,
             carregar_analise_automatica_f2(self.engineering.repository),
-            carregar_rastreamento_automatico_f2(self.engineering.repository))
+            carregar_rastreamento_automatico_f2(self.engineering.repository),
+            result_repository=self._get_ng_repository()
+            if self.engineering.repository.obter_salvar_resultados_analise() else None)
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self._f2_last_frame_id = None
@@ -683,7 +758,15 @@ class MainWindow(QMainWindow):
         events, active = payload
         self._job = None
         for name, args, kwargs in events:
-            getattr(self.f2_page, name)(*args, **kwargs)
+            if name == "set_history":
+                self._show_production_history(*args, **kwargs)
+            elif name == "set_inspection_debug":
+                self._show_inspection_debug(*args, **kwargs)
+            elif name == "history_error":
+                self.f2_page.history_error(*args, **kwargs)
+                self._show_production_history(self._production_records, note="Falha ao registrar: " + str(args[0]))
+            else:
+                getattr(self.f2_page, name)(*args, **kwargs)
         if self._f2_stop_requested or not active:
             self._finish_f2_validation()
 
@@ -692,6 +775,7 @@ class MainWindow(QMainWindow):
         self._job = None
         self._finish_f2_validation()
         self.f2_page.show_error(message)
+        self.log.appendPlainText("Falha F2: " + str(message))
 
     def open_projects(self):
         if self._job is None and self.camera.state in ("idle", "live"):
@@ -867,7 +951,10 @@ class MainWindow(QMainWindow):
         self._reset_verdict()
         self.resume_button.setEnabled(False)
         self.status.setText("Analisando snapshot de engenharia…")
-        job = _AnalyzeImage(self._frame.copy(), inputs)
+        job = _AnalyzeImage(self._frame.copy(), inputs,
+                            project=self.engineering.draft.name,
+                            result_repository=self._get_ng_repository()
+                            if self.engineering.repository.obter_salvar_resultados_analise() else None)
         job.signals.loaded.connect(self._analysis_loaded)
         job.signals.failed.connect(self._analysis_failed)
         self._job = job
@@ -890,9 +977,12 @@ class MainWindow(QMainWindow):
             f"Falhas: {len(result.failed_led_ids)}\nConfiança média: {confidence:.1%}\n"
             f"Tempo do motor: {result.elapsed_seconds * 1000:.1f} ms"
         )
-        self.log.appendPlainText("Análise de engenharia (sem registro de produção):")
-        for item in result.results:
-            self.log.appendPlainText(f"{item.id}: {item.status} · confiança {item.confianca:.1%}")
+        self._show_inspection_debug(result, project=self.engineering.draft.name, status=state)
+        warning = getattr(self._job, "ng_warning", None)
+        if warning:
+            self.log.appendPlainText(warning)
+        self._show_production_history(self._production_records,
+                                      note=f"Última análise de engenharia: {state} · não contabilizada na produção.")
         if self._frozen:
             self._resume_deadline = time.monotonic() + TEMPO_RETORNO_CAMERA_MS / 1000
             self.status.setText("Análise concluída. Retornando à câmera em 3 segundos…")
@@ -1279,6 +1369,10 @@ class MainWindow(QMainWindow):
             self.status.setText("Carregamento em andamento. Feche após a conclusão.")
             event.ignore()
             return
+        if self._ng_repository is not None and not self._ng_repository.close_when_idle():
+            self.status.setText("Finalizando gravação das fotografias NG. Feche após a conclusão.")
+            event.ignore()
+            return
         super().closeEvent(event)
 
 
@@ -1288,6 +1382,7 @@ def run(argv=None) -> int:
     app.setWindowIcon(odin_icon("mark", 32))
     window = MainWindow()
     window.restore_active_project()
+    window._load_production_history()
     window.showFullScreen()
     QTimer.singleShot(0, window.start_preferred_camera)
     return app.exec()

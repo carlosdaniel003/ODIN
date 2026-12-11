@@ -60,6 +60,12 @@ class F2ValidationTests(unittest.TestCase):
         self.assertEqual(1, len([1 for name, *_ in events if name == "set_rendered_result_frame"]))
         log = session.host.production_log_repository
         self.assertEqual(1, len(log.obter_ultimas_inspecoes()))
+        histories = [args[0] for name, args, _ in events if name == "set_history"]
+        self.assertEqual(log.obter_ultimas_inspecoes(), histories[-1])
+        debug = [(args, kw) for name, args, kw in events if name == "set_inspection_debug"]
+        self.assertEqual(1, len(debug))
+        self.assertEqual(expected.ok, debug[0][0][0].ok)
+        self.assertEqual(1, debug[0][1]["total"])
         self.assertTrue((self.root / "validation" / "log_producao.txt").is_file())
         session.step(self.on, 1, True)
         session.step(self.on, 2, True)
@@ -101,6 +107,27 @@ class F2ValidationTests(unittest.TestCase):
                 step(i)
             self.assertEqual(2, host.operacao_total)
             self.assertEqual(2, len(host.production_log_repository.obter_ultimas_inspecoes()))
+
+    def test_ng_saving_uses_explicit_validation_repository(self):
+        from src.infra.result_repository import ResultRepository
+        from src.ui.qt.f2_validation import ValidationSession
+        from src.core.operation_engine import OperationEngine
+        engine = OperationEngine()
+        engine.prepare(self.inputs[2], self.inputs[3], self.inputs[0], *self.inputs[1])
+        self.assertFalse(engine.analyze(self.off).ok)
+        photos = ResultRepository(self.root / "validation" / "ng")
+        try:
+            session = ValidationSession(self.repo, "TESTE", self.inputs, False, False,
+                                        self.root / "validation", result_repository=photos)
+            session.step(self.off, 1, True)
+            photos._fila_fotos_ng.join()
+            self.assertEqual(1, len(list((self.root / "validation" / "ng").glob("*.jpg"))))
+            session.step(self.off, 1, True)
+            photos._fila_fotos_ng.join()
+            self.assertEqual(1, len(list((self.root / "validation" / "ng").glob("*.jpg"))))
+        finally:
+            photos._fila_fotos_ng.join()
+            self.assertTrue(photos.close_when_idle())
 
     def test_tracking_requires_calibration(self):
         session = self.validation(tracking=True)

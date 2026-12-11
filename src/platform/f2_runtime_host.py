@@ -112,11 +112,13 @@ class F2RuntimeHost(
     _DispatchHost,
 ):
     """Instância exclusiva de sessão; todas as chamadas são serializadas."""
-    def __init__(self, repository, page, project, inputs, log_repository, trace_path, *, automatic, tracking):
+    def __init__(self, repository, page, project, inputs, log_repository, trace_path, *, automatic, tracking, result_repository=None):
         install_tracking_runtime()
         # O mixin de log precisa do destino antes de executar super().__init__.
         self.production_log_repository = log_repository
         super().__init__(repository, page, project, inputs, log_repository, trace_path)
+        self.result_repository = result_repository
+        self.salvar_resultados_analise = result_repository is not None
         self.analise_automatica_f2 = bool(automatic)
         self.rastreamento_automatico_f2 = bool(tracking)
         self._f2_auto_reset_runtime()
@@ -131,6 +133,19 @@ class F2RuntimeHost(
 
     def _atualizar_painel_log_producao(self):
         self.operacao_window.set_history(self.production_log_repository.obter_ultimas_inspecoes(10))
+
+    def _gravar_registro_producao(self, nome_configuracao, status, total, ok_count,
+                                 ng_count, leds_apagados, momento):
+        # Same completed dispatch and same result held by ProductionLogMixin;
+        # never publish the optical probes used to decide when to trigger.
+        super()._gravar_registro_producao(nome_configuracao, status, total, ok_count,
+                                         ng_count, leds_apagados, momento)
+        self.operacao_window.set_inspection_debug(
+            self.ultimo_resultado_operacao, project=nome_configuracao,
+            total=total, ok_count=ok_count, ng_count=ng_count,
+            frame_id=self.camera_ultimo_frame_id, status=status,
+            log_error=self.ultimo_erro_log_producao,
+        )
 
     def step(self, frame, frame_id, *, manual=False):
         if not self.operacao_ativa:

@@ -85,21 +85,25 @@ class PresentationBatch:
         return True
 
     def set_history(self, records):
-        # The canonical logger still writes, but no table is displayed.
-        pass
+        self._emit("set_history", records)
+
+    def set_inspection_debug(self, result, **context):
+        self._emit("set_inspection_debug", result, **context)
 
     def history_error(self, message):
         self._emit("history_error", message)
 
 
 class ValidationSession:
-    def __init__(self, repository, project, inputs, automatic, tracking, directory=VALIDATION_DIR):
+    def __init__(self, repository, project, inputs, automatic, tracking, directory=VALIDATION_DIR,
+                 *, result_repository=None):
         self.repository = repository
         self.project = project
         self.inputs = inputs
         self.automatic = automatic
         self.tracking = tracking
         self.directory = Path(directory)
+        self.result_repository = result_repository
         self.port = PresentationBatch()
         self.host = None
 
@@ -110,6 +114,7 @@ class ValidationSession:
                 self.repository, self.port, self.project, self.inputs, log,
                 self.directory / "f2_inspection_optical_trace.jsonl",
                 automatic=self.automatic, tracking=self.tracking,
+                result_repository=self.result_repository,
             )
         self.host.step(frame, frame_id, manual=manual)
         if self.automatic:
