@@ -100,6 +100,9 @@ class LinuxCameraCompatibilityMixin:
                 and int(candidato.largura) == largura_alvo
                 and int(candidato.altura) == altura_alvo
             )
+            if getattr(self, "_linux_prefer_v4l2", False):
+                return tuple(sorted(candidatos, key=lambda candidato: (
+                    candidato.tipo != "v4l2", self._prioridade_candidato_linux(candidato))))
             return tuple(
                 sorted(candidatos, key=self._prioridade_candidato_linux)
             )
@@ -188,6 +191,9 @@ class LinuxCameraCompatibilityMixin:
         )
         encontrou_resolucao = False
         for _ in range(self.RESOLUTION_PROBE_FRAMES):
+            if self._stop_event.is_set():
+                break
+            self._marcar_etapa_driver("Verificando resolução do frame")
             try:
                 sucesso, frame = capture.read()
             except Exception:
@@ -200,11 +206,12 @@ class LinuxCameraCompatibilityMixin:
                 encontrou_resolucao = True
                 break
 
-        if encontrou_resolucao:
+        if encontrou_resolucao and not self._stop_event.is_set():
             self._linux_compat_expected_resolution = esperado
             self._linux_compat_candidate_key = str(candidato.key)
             return capture
 
+        self._marcar_etapa_driver("Liberando candidato de resolução")
         try:
             capture.release()
         except Exception:

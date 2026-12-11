@@ -276,6 +276,64 @@ class QtLedCameraTests(unittest.TestCase):
         snap.estado = "desconectada"
         self.assertIsNone(MainWindow._reference_camera_frame(window))
 
+    def test_linux_preferred_v4l2_keeps_master_and_fallback(self):
+        from unittest.mock import patch
+        from src.platform.live_fixed_full_hd_camera_service import LiveFixedFullHdCameraService
+        from src.platform.camera_selection import criar_classe_camera_indice_estrito
+        service = object.__new__(criar_classe_camera_indice_estrito(LiveFixedFullHdCameraService))
+        service._indice_camera_solicitado = 0
+        service._indice_camera_ativo = None
+        service._resolucao_mestra_travada = (640,480)
+        service.fps = 20
+        service._linux_prefer_v4l2 = True
+        with patch("src.platform.linux_camera_compatibility.sys.platform","linux"), \
+             patch("src.platform.linux_camera_compatibility.descobrir_dispositivos_video",
+                   return_value=(("/dev/video0",0),("/dev/video1",1))), \
+             patch("src.platform.linux_camera_compatibility.opencv_tem_gstreamer",return_value=True):
+            candidates = service._candidatos_linux()
+        self.assertEqual(["v4l2","v4l2","gstreamer","gstreamer"],[x.tipo for x in candidates])
+        self.assertTrue(all((x.largura,x.altura,x.indice)==(640,480,0) for x in candidates))
+
+    def test_linux_stop_releases_only_from_capture_owner(self):
+        import threading
+        import numpy as np
+        from unittest.mock import patch
+        from src.platform.threaded_camera_service import ThreadedDesktopCameraService
+        service = ThreadedDesktopCameraService(indice_camera=0,largura=160,altura=120,fps=20)
+        service._linux_owner_release = True
+        entered, allow, stopped = threading.Event(),threading.Event(),threading.Event()
+        owners = []
+        class Capture:
+            def read(self):
+                entered.set()
+                allow.wait(3)
+                return True,np.zeros((120,160,3),dtype=np.uint8)
+            def release(self):
+                owners.append(threading.current_thread().name)
+        service._capture = Capture()
+        service._ativo = True
+        service._capture_thread = threading.Thread(target=service._loop_captura,name="capture-owner")
+        service.ESPERA_THREAD_PARAR_S = .01
+        def stop():
+            service.parar()
+            stopped.set()
+        stopper = threading.Thread(target=stop)
+        with patch("src.platform.threaded_camera_service.sys.platform","linux"):
+            service._capture_thread.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                stopper.start()
+                self.assertTrue(service._stop_event.wait(1))
+                self.assertFalse(stopped.wait(.05))
+                self.assertEqual([],owners)
+                self.assertIn("Leitura",service.obter_etapa_driver())
+            finally:
+                allow.set()
+                stopper.join(3)
+        self.assertTrue(stopped.is_set())
+        self.assertEqual(["capture-owner"],owners)
+        self.assertIsNone(service._capture)
+
     def test_cancel_does_not_start_service(self):
         from src.ui.qt.camera_controller import CameraController
 

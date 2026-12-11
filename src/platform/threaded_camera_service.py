@@ -36,6 +36,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         super().__init__(*args, **kwargs)
         self._stop_event = threading.Event()
         self._capture_thread: threading.Thread | None = None
+        self._driver_phase = ("", 0.0)
         self._frame_condition = threading.Condition(self._lock)
         self._validador_integridade = FrameIntegrityValidator()
 
@@ -61,7 +62,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         self._timestamps_frames: deque[float] = deque(maxlen=61)
 
     def iniciar(self) -> None:
-        if self._ativo:
+        if self._ativo or (self._capture_thread is not None and self._capture_thread.is_alive()):
             return
 
         self._ativo = True
@@ -95,7 +96,13 @@ class ThreadedDesktopCameraService(DesktopCameraService):
             and thread.is_alive()
             and thread is not threading.current_thread()
         ):
-            thread.join(timeout=self.ESPERA_THREAD_PARAR_S)
+            if sys.platform.startswith("linux") and getattr(self, "_linux_owner_release", False):
+                # Qt calls parar() in its existing pool, never on the UI thread.
+                # OpenCV read/release must not race on the same handle. The
+                # capture owner releases in finally; no fake stop on timeout.
+                thread.join()
+            else:
+                thread.join(timeout=self.ESPERA_THREAD_PARAR_S)
 
         if thread is not None and thread.is_alive():
             self._liberar_camera()
@@ -105,6 +112,18 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         self._liberar_camera()
         self._reiniciar_estado_fluxo()
         self._definir_estado(self.ESTADO_PARADA, "Câmera parada.")
+
+    def _marcar_etapa_driver(self, etapa):
+        self._driver_phase = (etapa, time.monotonic())
+
+    def obter_etapa_driver(self):
+        etapa, inicio = self._driver_phase
+        return f"{etapa} · {time.monotonic() - inicio:.1f}s" if etapa else ""
+
+    def _liberar_camera(self):
+        if self._capture is not None:
+            self._marcar_etapa_driver("Liberando dispositivo no driver")
+        super()._liberar_camera()
 
     def atualizar_configuracoes_camera(
         self,
@@ -277,6 +296,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         self,
         candidato: LinuxCameraBackendCandidate,
     ):
+        self._marcar_etapa_driver("Abrindo " + candidato.nome)
         try:
             capture = cv2.VideoCapture(
                 candidato.origem,
@@ -294,21 +314,26 @@ class ThreadedDesktopCameraService(DesktopCameraService):
             return None
 
         if candidato.tipo != "gstreamer":
+            self._marcar_etapa_driver("Negociando formato " + candidato.nome)
             self._configurar_capture_direto(capture, candidato)
 
         frames_validos = 0
         for _ in range(self.FRAMES_TESTE_BACKEND):
             if self._stop_event.is_set():
                 break
+            self._marcar_etapa_driver("Testando frame " + candidato.nome)
             try:
                 sucesso, frame = capture.read()
             except Exception:
                 sucesso, frame = False, None
+            if self._stop_event.is_set():
+                break
             frame = self._normalizar_frame(frame) if sucesso else None
             if self._frame_basico_valido(frame):
                 frames_validos += 1
 
         if frames_validos <= 0 or self._stop_event.is_set():
+            self._marcar_etapa_driver("Liberando candidato " + candidato.nome)
             try:
                 capture.release()
             except Exception:
@@ -423,6 +448,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                 if capture is None:
                     continue
 
+                if sys.platform.startswith("linux"):
+                    self._marcar_etapa_driver("Leitura " + str(self._backend_name))
                 try:
                     sucesso, frame = capture.read()
                 except Exception:
@@ -462,6 +489,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                 self._falhas_consecutivas = 0
                 primeiro_frame = self._frames_validos_sessao == 0
                 if primeiro_frame:
+                    self._marcar_etapa_driver("Consultando parâmetros reais")
                     self._registrar_parametros_reais(
                         capture,
                         frame,
@@ -526,6 +554,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                     self._travar_controles_automaticos_atuais()
         finally:
             self._liberar_camera()
+            self._marcar_etapa_driver("Captura liberada")
             with self._frame_condition:
                 self._frame_condition.notify_all()
 

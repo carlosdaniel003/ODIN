@@ -41,7 +41,13 @@ def preferred_camera_index(candidates, platform):
 def create_camera(index, backend, resolution):
     cls = criar_classe_camera_indice_estrito(LiveFixedFullHdCameraService)
     _instalar_preferencia_backend_na_classe(cls, backend, resolution)
-    return cls(indice_camera=index, configuracoes_camera=ConfigRepository().obter_configuracoes_camera())
+    service = cls(indice_camera=index, configuracoes_camera=ConfigRepository().obter_configuracoes_camera())
+    if sys.platform.startswith("linux"):
+        # The selector proved this device/backend delivered an image.
+        # Still validate the actual master resolution in the capture worker.
+        service._linux_prefer_v4l2 = str(backend).upper() == "V4L2"
+        service._linux_owner_release = True
+    return service
 
 
 class _Task(QRunnable):
@@ -171,7 +177,8 @@ class CameraController(QObject):
             return
         self._automatic = automatic
         self._scan_more = (threading.Event()
-                           if sys.platform.startswith("win") and not automatic
+                           if ((sys.platform.startswith("win") and not automatic)
+                               or sys.platform.startswith("linux"))
                            and self.search is executar_busca_camera_em_background else None)
         self._choice_at = self._released_at = self._service_at = self._connect_duration = None
         self.candidates.clear()
@@ -280,6 +287,9 @@ class CameraController(QObject):
                     suffix = f" · abertura {self._connect_duration:.2f}s (liberação {release:.2f}s, serviço {opening:.2f}s)"
                 elif self._connect_duration is None:
                     suffix = f" · abertura {time.monotonic() - self._choice_at:.0f}s"
+                    phase = getattr(self.service, "obter_etapa_driver", None)
+                    if sys.platform.startswith("linux") and callable(phase):
+                        suffix += " · " + phase()
                 else:
                     suffix = f" · abertura {self._connect_duration:.2f}s"
             self._status(f"Câmera {self.index} · {snap.mensagem}{suffix}")
@@ -287,7 +297,10 @@ class CameraController(QObject):
             elapsed = time.monotonic() - self._stop_started_at
             if not self._stop_done.is_set() or self.pool.activeThreadCount():
                 if elapsed >= 2:
-                    self._status(f"Encerrando captura · {elapsed:.0f}s · aguardando liberação do serviço/driver.")
+                    phase = getattr(self.service, "obter_etapa_driver", None)
+                    detail = phase() if callable(phase) else ""
+                    self._status(f"Encerrando captura · {elapsed:.0f}s · "
+                                 + (detail or "aguardando liberação do serviço/driver."))
                 return
             if self._stop_error is not None:
                 self._set_state("stop_error")
@@ -321,6 +334,9 @@ class CameraController(QObject):
                     self._automatic = False
                     self.choose(index)
                     return
+                if self._automatic and self._scan_more is not None:
+                    # A nonzero first device does not prove uniqueness.
+                    self._scan_more.set()
                 self._status("Selecione a câmera pelo preview ou busque outras câmeras."
                              if self.can_search_more() else "Selecione a câmera pelo preview.")
             elif kind == "concluida":

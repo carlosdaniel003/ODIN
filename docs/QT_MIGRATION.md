@@ -706,6 +706,24 @@ continuam bloqueando julgamento. Sem novo timer, thread, captura ou
 regra de classificação. Testes de persistência, rollback e entrada
 após resume_live adicionados. Reteste físico pendente.
 
+### Latência de abertura/parada Linux — relato físico 11/12/2026
+
+Ubuntu 24.04: abertura e parada acima de 60 s, sem tempos por etapa
+medidos. Encontradas três causas potenciais: descoberta pode iniciar
+outro índice imediatamente após publicar a prévia; serviço Linux
+prioriza GStreamer apesar de prévia V4L2 válida; parar podia chamar
+release concorrente com read após join curto. Qt Linux agora usa
+gate de escolha existente (automático 0, ou continua busca para
+confirmar dispositivo não zero), prioriza V4L2 comprovado e mantém
+GStreamer fallback com validação exata 640×480. Parada Qt Linux aguarda
+o proprietário liberar em finally, no executor existente, sem
+release concorrente ou falsa confirmação. Probe de resolução também
+respeita cancelamento. Status mostra etapa do driver e duração durante
+abertura/parada; não é timeout artificial nem garantia de latência.
+Sem mudança no fluxo Tk/Windows, nas regras F2/F3 ou nos parâmetros
+de calibração. Driver bloqueado pode ainda impedir liberação; reteste
+físico e tempos são necessários antes de nova alteração de algoritmo.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
