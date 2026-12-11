@@ -88,8 +88,21 @@ def install_windows(python: Path, root: Path, desktop: Path) -> Path:
         "$link.Save()"
     )
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                   env=env, check=True)
+                   env=env, check=True, capture_output=True, text=True, errors="replace")
     return shortcut
+
+
+def report_manual_windows_shortcut(python: Path, root: Path, error: subprocess.CalledProcessError):
+    # Honor corporate PowerShell restrictions; no alternate automation or
+    # privilege escalation. The native Explorer wizard remains user-driven.
+    print("Não foi possível criar o atalho automaticamente pelo PowerShell.", file=sys.stderr)
+    if error.stderr:
+        print(error.stderr.strip(), file=sys.stderr)
+    print("Crie um atalho pela área de trabalho (Novo > Atalho).", file=sys.stderr)
+    print(f'Destino: "{python.with_name("pythonw.exe")}" "{root / "main.py"}" --qt', file=sys.stderr)
+    print(f"Iniciar em: {root}", file=sys.stderr)
+    print(f"Nome: {BRAND_NAME}", file=sys.stderr)
+    print(f"Alterar ícone: {root / 'data' / 'desktop' / 'odin_led.ico'}", file=sys.stderr)
 
 
 def main() -> int:
@@ -101,7 +114,11 @@ def main() -> int:
     if not (root / "main.py").is_file():
         raise RuntimeError("Instalação ODIN não encontrada.")
     if sys.platform == "win32":
-        paths = (install_windows(python, root, desktop),)
+        try:
+            paths = (install_windows(python, root, desktop),)
+        except subprocess.CalledProcessError as exc:
+            report_manual_windows_shortcut(python, root, exc)
+            return 1
     elif sys.platform.startswith("linux"):
         applications = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "applications"
         paths = install_linux(python, root, desktop, applications)

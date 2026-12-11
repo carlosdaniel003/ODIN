@@ -617,6 +617,20 @@ ao ligar o computador. CI anterior da splash aprovada em ambos os
 sistemas (48829138597); testes de exportação e contratos de atalhos
 adicionados, instalação real nos desktops ainda a validar.
 
+### Atalho Windows em ambiente corporativo restrito
+
+Relato físico: PowerShell Constrained Language Mode rejeita
+New-Object -ComObject WScript.Shell (CannotCreateComTypeConstrainedLanguage).
+A exportação do ICO ocorre antes da tentativa COM. Em caso de falha do
+PowerShell, o instalador preserva o ICO, informa a falha e os campos para
+criação manual pelo assistente nativo do Explorer, com código de saída 1,
+sem traceback ou nova tentativa de automação. Não altera política de
+segurança nem requer privilégios. Teste simula a restrição e verifica
+que o ICO permanece disponível. A CI anterior passou no Linux e falhou
+no Windows apenas no teste de escape de caminho do launcher Linux;
+corrigida a expectativa multiplataforma, mantida a serialização.
+Instalação manual e novo gate ainda pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
