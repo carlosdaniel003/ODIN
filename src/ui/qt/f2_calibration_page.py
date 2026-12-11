@@ -111,10 +111,15 @@ class F2CalibrationPage(QWidget):
         spin.setValue(value)
         return spin
 
-    def start(self, frame):
+    def start(self, frame, slot=None):
         _, name, saved = self.calibration.context()
         self.title.setText(f"Projeto {name} · {saved.resolution[0]} × {saved.resolution[1]}")
         self.snapshot = frame.copy() if frame is not None else None
+        index = self.slot.findData(slot) if slot else -1
+        if index >= 0:
+            self.slot.blockSignals(True)
+            self.slot.setCurrentIndex(index)
+            self.slot.blockSignals(False)
         self._load_saved()
 
     def _leave(self):

@@ -120,6 +120,37 @@ class F2QtCalibrationTests(unittest.TestCase):
             F2_BOARD_PRESENCE_KEY: {"board_on": {"unexpected": 1}},
         }))
 
+    def test_settings_gallery_real_photos_and_refresh(self):
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        photo = self.cal.save_photo("board_on", self.frame)
+        self.cal.save_shape("board_on", self.outline, photo["image_path"])
+        self.cal.save_photo("orientation_90", self.frame)
+        self.session.capture_reference(self.frame, self.session.draft.rois[0], "on")
+        page = SettingsPage(self.session)
+        self.addCleanup(page.close)
+        before = self.repo.config_file.read_bytes()
+        page.start(self.frame, qimage_from_bgr(self.frame), True)
+        self.assertFalse(page.board_cards["board_on"].image.pixmap().isNull())
+        self.assertIn("pendente", page.board_cards["orientation_90"].status.text())
+        self.assertTrue(page.board_cards["empty_support"].image.pixmap().isNull())
+        self.assertFalse(page.optical_cards["on", 0].image.pixmap().isNull())
+        self.assertEqual(before, self.repo.config_file.read_bytes())
+        opened = []
+        page.calibration.connect(opened.append)
+        page.board_cards["orientation_90"].action.click()
+        self.assertEqual(["orientation_90"], opened)
+        page.optical_cards["on", 0].action.click()
+        self.assertEqual(("on", "project", 0), page.selected_reference)
+        from PySide6.QtWidgets import QMessageBox
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page._remove()
+        self.assertTrue(page.optical_cards["on", 0].image.pixmap().isNull())
+        self.assertFalse(page.remove.isEnabled())
+        self.cal.remove_photo("board_on")
+        page.refresh_board_gallery()
+        self.assertTrue(page.board_cards["board_on"].image.pixmap().isNull())
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr
@@ -133,6 +164,9 @@ class F2QtCalibrationTests(unittest.TestCase):
             for x, y in self.outline:
                 page._click(x, y)
             self.assertEqual(self.outline, page.points)
+            page.start(self.frame, "empty_support")
+            self.assertEqual("empty_support", page.slot.currentData())
+            self.assertIsNone(page.path)
         finally:
             page.close()
 

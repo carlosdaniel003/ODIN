@@ -13,19 +13,26 @@ from config import (
 )
 from src.platform.camera_advanced_config import _CONTROLES_AVANCADOS
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
+from src.ui.qt.reference_gallery import ReferenceCard
+from src.ui.qt.f2_calibration import F2Calibration
+from src.platform.f2_board_presence_references import F2_BOARD_REF_SLOTS
+from src.platform.f2_tracking_orientation_references import F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada
+from src.platform.reference_project_store import MAX_REFERENCIAS_POR_ESTADO
+from src.platform.led_project_preview_store import localizar_arquivo_preview_projeto_led
 
 
 class SettingsPage(QWidget):
     back = Signal()
     changed = Signal()
-    calibration = Signal()
+    calibration = Signal(str)
 
     def __init__(self, session):
         super().__init__()
         self.session = session
         self.frame = None
         self.rois = []
-        self.entries = []
+        self.selected_reference = None
+        self.f2_calibration = F2Calibration(session)
         layout = QVBoxLayout(self)
         page_heading(layout, "CONFIGURAÇÕES DO SISTEMA", self.back.emit)
         body = QHBoxLayout()
@@ -64,16 +71,57 @@ class SettingsPage(QWidget):
         return form
 
     def _build_project(self):
-        layout = QVBoxLayout(self.project_section)
+        outer = QVBoxLayout(self.project_section)
+        layout = self._scroll_panel(outer)
         layout.addWidget(QLabel("PROJETO · REFERÊNCIAS E CALIBRAÇÃO"))
         self.project = QLabel()
         self.project.setWordWrap(True)
         layout.addWidget(self.project)
+        self.gallery_notice = QLabel()
+        self.gallery_notice.setWordWrap(True)
+        layout.addWidget(self.gallery_notice)
+        self.board_cards = {}
+        self.project_card = ReferenceCard("Foto principal do projeto", "Abrir calibração")
+        self.project_card.clicked.connect(lambda: self.calibration.emit(""))
+        self.contour_card = ReferenceCard("Contorno canônico · 0°", "Editar contorno")
+        self.contour_slot = "board_on"
+        self.contour_card.clicked.connect(lambda: self.calibration.emit(self.contour_slot))
+        summary = QHBoxLayout()
+        summary.addWidget(self.project_card, 1)
+        summary.addWidget(self.contour_card, 1)
+        layout.addLayout(summary)
+        for heading, slots, titles in (
+            ("PRESENÇA DA PLACA", F2_BOARD_REF_SLOTS, ("Placa acesa", "Placa apagada", "Suporte vazio")),
+            ("ORIENTAÇÕES REAIS DA PLACA", F2_ORIENTATION_SLOTS, ("90°", "180°", "270°")),
+        ):
+            layout.addWidget(QLabel(heading))
+            cards = QHBoxLayout()
+            for slot, title in zip(slots, titles):
+                card = ReferenceCard(title, "Abrir referência")
+                card.clicked.connect(lambda slot=slot: self.calibration.emit(slot))
+                self.board_cards[slot] = card
+                cards.addWidget(card, 1)
+            layout.addLayout(cards)
+        self.optical_cards = {}
+        for kind, title in (("on", "LED ACESO"), ("off", "LED APAGADO"), ("low_light", "LED COM POUCA LUZ")):
+            layout.addWidget(QLabel(title))
+            cards = QHBoxLayout()
+            for index in range(MAX_REFERENCIAS_POR_ESTADO):
+                card = ReferenceCard(f"Referência {index + 1}", "Selecionar")
+                card.action.setCheckable(True)
+                card.clicked.connect(lambda kind=kind, index=index: self._select_reference(kind, index))
+                self.optical_cards[kind, index] = card
+                cards.addWidget(card, 1)
+            layout.addLayout(cards)
+        self.reference_selection = QLabel("Nenhuma referência selecionada.")
+        layout.addWidget(self.reference_selection)
+        layout.addWidget(QLabel("CAPTURA DE REFERÊNCIA ÓPTICA · SNAPSHOT"))
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
+        self.canvas.setMinimumHeight(240)
         row.addWidget(self.canvas, 2)
-        form = self._scroll_panel(row)
-        form.addWidget(QLabel("REFERÊNCIAS ÓPTICAS"))
+        form = QVBoxLayout()
+        row.addLayout(form, 1)
         self.roi = QComboBox()
         self.roi.currentIndexChanged.connect(self._show_roi)
         self.kind = QComboBox()
@@ -90,18 +138,14 @@ class SettingsPage(QWidget):
         self.add = QPushButton("Capturar nova referência")
         self.add.clicked.connect(lambda: self._capture())
         form.addWidget(self.add)
-        self.references = QListWidget()
-        form.addWidget(self.references, 1)
-        replace = QPushButton("Substituir referência selecionada")
-        replace.clicked.connect(lambda: self._capture(replace=True))
-        form.addWidget(replace)
-        remove = QPushButton("Remover referência selecionada")
-        remove.clicked.connect(self._remove)
-        form.addWidget(remove)
-        layout.addLayout(row, 1)
-        f2 = QPushButton("Calibração F2 · presença, contorno e orientações")
-        f2.clicked.connect(self.calibration.emit)
-        layout.addWidget(f2)
+        self.replace = QPushButton("Substituir referência selecionada")
+        self.replace.clicked.connect(lambda: self._capture(replace=True))
+        form.addWidget(self.replace)
+        self.remove = QPushButton("Remover referência selecionada")
+        self.remove.clicked.connect(self._remove)
+        form.addWidget(self.remove)
+        form.addStretch(1)
+        layout.addLayout(row)
 
     def _build_camera(self):
         layout = QVBoxLayout(self.camera_section)
@@ -229,6 +273,51 @@ class SettingsPage(QWidget):
         self.save_results.setChecked(production["save_results"])
         self.status.setText("Referências utilizam um snapshot fixo. Confirme o estado físico antes de salvar.")
         self.refresh()
+        self.refresh_board_gallery()
+
+    def refresh_board_gallery(self):
+        draft = self.session.draft
+        self.gallery_notice.clear()
+        self.contour_slot = "board_on"
+        self.project_card.set_photo(None, "Não cadastrada")
+        self.contour_card.set_photo(None, "Contorno não cadastrado")
+        for card in self.board_cards.values():
+            card.set_photo(None, "Não cadastrada")
+        try:
+            if draft.name:
+                saved = self.session.read_project(draft.name)
+                path = localizar_arquivo_preview_projeto_led(self.session.repository, draft.name)
+                self.project_card.set_photo(path, "Foto principal salva" if path else "Foto principal indisponível",
+                                            rois=saved.rois, resolution=saved.resolution)
+            _, _, saved = self.f2_calibration.context()
+            entries = self.f2_calibration.entries()
+            shape, stamp = self.f2_calibration.shape()
+            for slot, card in self.board_cards.items():
+                entry = entries.get(slot, {})
+                path = entry.get("image_path")
+                if not path:
+                    continue
+                guides = []
+                status = "Foto cadastrada"
+                if slot in F2_ORIENTATION_SLOTS:
+                    if stamp and referencia_orientacao_calibrada(entry, stamp):
+                        try:
+                            matrix, points, _ = self.f2_calibration.orientation(slot)
+                            guides = self.f2_calibration.preview_orientation(matrix, points)
+                            status = "Calibrada"
+                        except (ValueError, TypeError):
+                            status = "Geometria inválida · revisar"
+                    else:
+                        status = "Calibração pendente"
+                elif slot != "empty_support":
+                    guides = ([shape] if shape else []) + saved.rois
+                card.set_photo(path, status, rois=guides, resolution=saved.resolution)
+            self.contour_slot = "board_on" if entries.get("board_on", {}).get("image_path") else "board_off"
+            path = entries.get(self.contour_slot, {}).get("image_path")
+            self.contour_card.set_photo(path, "Contorno cadastrado" if shape else "Contorno não cadastrado",
+                                        rois=[shape] if shape else [], resolution=saved.resolution)
+        except Exception as exc:
+            self.gallery_notice.setText(str(exc))
 
     def refresh(self):
         draft = self.session.draft
@@ -236,15 +325,36 @@ class SettingsPage(QWidget):
         self.project.setText(
             f"Projeto: {draft.name or 'não selecionado'} · Resolução mestre: {resolution} · LEDs: {len(draft.rois)}"
         )
-        self.references.clear()
-        self.entries.clear()
-        for kind, entries in self.session.draft.references.items():
-            for entry in entries:
-                self.entries.append((kind, entry["scope"], entry["index"]))
-                sample = entry["sample"]
-                title = {"on": "ACESO", "off": "APAGADO", "low_light": "POUCA LUZ"}[kind]
-                self.references.addItem(f"{title} · {entry['scope']} · {sample.get('image_path') or 'features'}")
-        self.add.setEnabled(self.frame is not None and bool(self.rois) and bool(self.session.draft.name))
+        self.selected_reference = None
+        self.reference_selection.setText("Nenhuma referência selecionada.")
+        for (kind, index), card in self.optical_cards.items():
+            entries = draft.references.get(kind, [])
+            card.action.setChecked(False)
+            card.action.setEnabled(index < len(entries))
+            if index >= len(entries):
+                card.set_photo(None, "Disponível")
+                continue
+            entry = entries[index]
+            sample = entry["sample"]
+            scope = "Global" if entry["scope"] == "global" else "Projeto"
+            path = sample.get("image_path")
+            card.set_photo(path, scope + (" · cadastrada" if path else " · características sem foto"))
+        self.add.setEnabled(self.frame is not None and bool(self.rois) and bool(draft.name))
+        self.replace.setEnabled(False)
+        self.remove.setEnabled(False)
+
+    def _select_reference(self, kind, index):
+        entries = self.session.draft.references.get(kind, [])
+        if index >= len(entries):
+            return
+        entry = entries[index]
+        self.selected_reference = (kind, entry["scope"], entry["index"])
+        for key, card in self.optical_cards.items():
+            card.action.setChecked(key == (kind, index))
+        title = {"on": "LED aceso", "off": "LED apagado", "low_light": "Pouca luz"}[kind]
+        self.reference_selection.setText(f"Selecionada: {title} · referência {index + 1} · {entry['scope']}")
+        self.replace.setEnabled(self.add.isEnabled())
+        self.remove.setEnabled(bool(self.session.draft.name))
 
     def _show_roi(self, index):
         self.canvas.show_rois(self.rois, index)
@@ -255,10 +365,9 @@ class SettingsPage(QWidget):
             self.status.setText("Abra uma imagem com as ROIs do projeto.")
             return
         if replace:
-            row = self.references.currentRow()
-            if row < 0:
+            if self.selected_reference is None:
                 return
-            kind, scope, index = self.entries[row]
+            kind, scope, index = self.selected_reference
         else:
             kind, scope, index = self.kind.currentData(), self.scope.currentData(), None
         title = {"on": "ACESO", "off": "APAGADO", "low_light": "POUCA LUZ"}[kind]
@@ -273,13 +382,12 @@ class SettingsPage(QWidget):
             self.status.setText(str(exc))
 
     def _remove(self):
-        row = self.references.currentRow()
-        if row < 0:
+        if self.selected_reference is None:
             return
         if QMessageBox.question(self, "Remover referência", "Remover da biblioteca? A foto será preservada.") != QMessageBox.StandardButton.Yes:
             return
         try:
-            self.session.remove_reference(*self.entries[row])
+            self.session.remove_reference(*self.selected_reference)
             self.refresh()
             self.changed.emit()
             self.status.setText("Referência removida.")

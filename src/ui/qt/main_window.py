@@ -762,9 +762,9 @@ class MainWindow(QMainWindow):
             return
         self.pages.setCurrentWidget(self.settings_page)
 
-    def open_calibration(self):
+    def open_calibration(self, slot=None):
         try:
-            self.calibration_page.start(self._frame)
+            self.calibration_page.start(self._frame, slot)
         except Exception as exc:
             self.settings_page.status.setText(str(exc))
             return

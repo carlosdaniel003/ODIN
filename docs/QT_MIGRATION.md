@@ -249,6 +249,21 @@ atômico; nenhuma autorização de produção é concedida ao Qt. Navegar não
 grava configuração. Galerias de referências, captura atualizada e ajustes
 de câmera ao vivo ainda pertencem às etapas posteriores. Reteste pendente.
 
+### Paridade — galerias reais de referências (etapa 2)
+
+Projeto apresenta cards simultâneos da foto principal, contorno canônico,
+presença, três orientações reais e três slots por estado óptico. Miniaturas
+limitadas a 220 × 100, lidas apenas na entrada/atualização explícita, sem
+novo timer, thread ou processamento de frames ao vivo. Guias são desenhadas
+na miniatura, nunca na foto original; resolução incompatível oculta guias.
+Orientação sem carimbo válido é indicada como pendente, não como calibrada.
+Cada card físico abre o editor existente no slot correspondente. Ao retornar
+do editor, a galeria relê o cadastro; captura/substituição/remoção óptica
+atualiza os cards imediatamente. Fotos ausentes não são simuladas.
+Não altera os contratos de armazenamento, limites de referências ou
+julgamento F2/F3. Captura ao vivo renovada e edição visual ampliada ainda
+pendentes. Reteste automatizado e visual pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
