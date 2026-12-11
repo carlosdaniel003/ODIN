@@ -572,6 +572,26 @@ Não modifica motor, ciclo, F3, entrada padrão Tk ou registros segregados.
 CI anterior aprovada Windows/Linux (48827156997); novos testes e
 validação física pendentes.
 
+### Splash de inicialização ODIN - LED
+
+HUD vetorial adaptado de test_rede_neural/src/ui/boot_splash.py
+(revisão a0d1d78), usando PySide6, marca LED e paleta rubra.
+Janela compacta sem moldura, centralizada no monitor, radar e progresso
+segmentado de etapas reais: interface, projeto/automações F2, histórico
+do turno e abertura. Não simula preparação de redes neurais AOI.
+A entrada --qt importa a splash antes de MainWindow; a entrada Tk padrão
+não muda. As etapas de abertura são chamadas uma vez no event loop;
+a pintura é feita antes de cada etapa síncrona, que pode interromper
+brevemente a animação. Sem sleep, novo worker ou atraso mínimo. O timer
+decorativo termina ao liberar a interface ou falhar. A câmera e o F2
+continuam com o fluxo automático anterior, após a exibição da janela;
+seleção manual e erros continuam acessíveis. Progresso 100% significa
+interface pronta, não câmera ou calibração validada. A mudança pontual
+em main.py limita-se ao import da entrada Qt, necessária para exibir a
+splash antes das importações pesadas; não promove Qt a entrada padrão.
+CI anterior aprovada em Windows/Linux (48828431202).
+Testes de renderização, sequência única e transição adicionados.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
@@ -588,7 +608,7 @@ validação física pendentes.
 - [ ] Somente depois de validação e autorização explícita, promover a entrada
   Qt e remover caminhos efetivamente substituídos.
 
-**Decisão atual:** não alterar `main.py`, não excluir Tkinter nem liberar
+**Decisão atual:** preservar o seletor de runtime de `main.py` e a entrada padrão Tkinter, não excluir Tkinter nem liberar
 logs produtivos Qt. A entrada padrão continua `python main.py`; a candidata
 continua `python main.py --qt`. Não executar ambas simultaneamente.
 Nenhum algoritmo F2/F3 é alterado pela auditoria.

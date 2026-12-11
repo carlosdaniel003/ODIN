@@ -1453,12 +1453,6 @@ class MainWindow(QMainWindow):
 
 
 def run(argv=None) -> int:
-    app = QApplication(argv or [])
-    app.setApplicationName(BRAND_NAME)
-    app.setWindowIcon(odin_icon("mark", 32))
-    window = MainWindow()
-    window.prepare_startup()
-    window._load_production_history()
-    window.showFullScreen()
-    QTimer.singleShot(0, window.start_preferred_camera)
-    return app.exec()
+    """Compatibilidade com a entrada Qt anterior; uma única sequência."""
+    from src.ui.qt.boot_splash import run as run_startup
+    return run_startup(argv)
