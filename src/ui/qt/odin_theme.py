@@ -128,6 +128,20 @@ QComboBox QAbstractItemView {
 }
 QCheckBox { color: #EFD6D3; spacing: 6px; }
 QCheckBox::indicator { width: 13px; height: 13px; }
+QFrame#settingsCard {
+    background: #210B0D; border: 1px solid #73302A; border-radius: 7px;
+}
+QLabel#cameraSliderValue { color: #FFB5A4; font-weight: 700; }
+QSlider#cameraSlider::groove:horizontal {
+    height: 7px; border-radius: 3px; background: #53302E;
+}
+QSlider#cameraSlider::sub-page:horizontal { background: #D33527; border-radius: 3px; }
+QSlider#cameraSlider::handle:horizontal {
+    background: #FF5A48; border: 1px solid #FFB5A4;
+    width: 17px; margin: -6px 0; border-radius: 8px;
+}
+QSlider#cameraSlider::handle:horizontal:disabled { background: #95726D; border-color: #53302E; }
+QSlider#cameraSlider::sub-page:horizontal:disabled { background: #73302A; }
 QLabel#image, QLabel#fullscreenImage {
     background: #090506; border: 1px solid #73302A;
     border-top-color: #3E1A1A; border-radius: 5px; color: #C4A7A4;

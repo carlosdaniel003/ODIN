@@ -167,10 +167,16 @@ class QtPersistenceTests(unittest.TestCase):
             stopped = False
             def __init__(self, settings):
                 self.settings = dict(settings)
+                self.status = {}
             def live_control_context(self):
-                return {"settings": dict(self.settings), "status": {}, "values": {}, "pending": self.pending}
+                return {"settings": dict(self.settings), "status": self.status, "values": {}, "pending": self.pending}
             def apply_live_controls(self, updates):
                 changed = any(self.settings.get(k) != v for k, v in updates.items())
+                if updates.get("brightness_enabled"):
+                    self.status["brightness"] = {"status":"aplicado", "valor_solicitado":updates["brightness"],
+                                                 "valor_lido":updates["brightness"]}
+                else:
+                    self.status["brightness"] = {"status":"restaurado","valor_solicitado":0,"valor_lido":0}
                 self.settings.update(updates)
                 return changed
             def stop(self):
@@ -186,7 +192,11 @@ class QtPersistenceTests(unittest.TestCase):
         self.assertFalse(page.rotation.isEnabled())
         self.assertTrue(page.apply_camera.isEnabled())
         enabled, value = page.advanced["brightness"]
+        from PySide6.QtWidgets import QSlider
+        self.assertIsInstance(value.slider,QSlider)
+        self.assertFalse(value.isEnabled())
         enabled.setChecked(True)
+        self.assertTrue(value.isEnabled())
         value.setValue(30)
         self.assertTrue(page._apply_camera())
         self.assertFalse(page.can_leave())
@@ -195,6 +205,17 @@ class QtPersistenceTests(unittest.TestCase):
         page._last_camera_preview = 0
         page.update_camera_snapshot(snapshot)
         self.assertFalse(page.camera_preview.pixmap().isNull())
+        self.assertTrue(page.save_camera.isEnabled())
+        self.assertIn("confirmado",page.hardware_status["brightness"].text())
+        # Driver rejects a subsequent write: do not let it reach disk.
+        value.setValue(35)
+        page._apply_camera()
+        camera.status["brightness"]["valor_lido"] = 30
+        page._last_camera_preview = 0
+        page.update_camera_snapshot(snapshot)
+        self.assertFalse(page.save_camera.isEnabled())
+        self.assertIn("brightness",page._camera_failures)
+        self.assertEqual(before,self.repo.carregar_configuracao_estrita())
         page._restore_camera()
         page._last_camera_preview = 0
         page.update_camera_snapshot(snapshot)

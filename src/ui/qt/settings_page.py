@@ -5,8 +5,8 @@ import time
 from PySide6.QtCore import Signal, QSize, Qt, QTime
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QFileDialog, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget, QTimeEdit,
+    QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QFileDialog, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget, QTimeEdit, QSizePolicy,
 )
 from config import (
     CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX,
@@ -17,6 +17,7 @@ from src.platform.camera_advanced_config import _CONTROLES_AVANCADOS
 from src.ui.qt.engineering_pages import page_heading
 from src.infra.image_io import carregar_imagem_opencv
 from src.ui.qt.reference_gallery import ReferenceCard
+from src.ui.qt.camera_settings_controls import CameraSlider, AUTO_STATUS, verify_camera_updates, driver_description
 from src.ui.qt.f2_calibration import F2Calibration
 from src.platform.f2_board_presence_references import F2_BOARD_REF_SLOTS
 from src.platform.f2_tracking_orientation_references import F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada
@@ -41,6 +42,9 @@ class SettingsPage(QWidget):
         self.camera_dirty = False
         self.camera_waiting = False
         self.camera_live = False
+        self._camera_batch = {}
+        self._camera_failures = set()
+        self._camera_restoring = False
         self._last_camera_preview = 0.0
         self.f2_calibration = F2Calibration(session)
         layout = QVBoxLayout(self)
@@ -184,120 +188,181 @@ class SettingsPage(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
 
+    @staticmethod
+    def _settings_card(parent, title, description=None):
+        card = QFrame()
+        card.setObjectName("settingsCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(7)
+        heading = QLabel(title)
+        heading.setObjectName("imageHeading")
+        layout.addWidget(heading)
+        if description:
+            note = QLabel(description)
+            note.setObjectName("hint")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+        parent.addWidget(card)
+        return layout
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "camera_body"):
+            wide = self.width() >= 1180
+            direction = QHBoxLayout.Direction.LeftToRight if wide else QHBoxLayout.Direction.TopToBottom
+            self.camera_body.setDirection(direction)
+            self.production_body.setDirection(direction)
+
     def _build_camera(self):
         layout = QVBoxLayout(self.camera_section)
-        form = self._scroll_panel(layout)
-        form.addWidget(QLabel("CÂMERA · PREVIEW E CONTROLES"))
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.camera_body = QHBoxLayout()
+        self.camera_body.setSpacing(10)
+        layout.addLayout(self.camera_body, 1)
+        preview_column = QVBoxLayout()
+        preview = self._settings_card(preview_column, "CÂMERA AO VIVO")
         self.camera_preview = QLabel("Câmera parada")
         self.camera_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.camera_preview.setMinimumHeight(200)
+        self.camera_preview.setMinimumHeight(130)
         self.camera_preview.setMaximumHeight(280)
+        self.camera_preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.camera_preview.setObjectName("image")
-        form.addWidget(self.camera_preview)
+        preview.addWidget(self.camera_preview, 1)
         self.camera_profile = QLabel()
         self.camera_profile.setWordWrap(True)
-        form.addWidget(self.camera_profile)
+        preview.addWidget(self.camera_profile)
         self.camera_notice = QLabel()
         self.camera_notice.setWordWrap(True)
-        form.addWidget(self.camera_notice)
-        form.addWidget(QLabel("CAPTURA E ORIENTAÇÃO"))
-        self.fps = QSpinBox()
-        self.fps.setRange(0, CAMERA_FPS_MAX)
-        self.fps.setSpecialValueText("Automático")
+        self.camera_notice.setObjectName("hint")
+        preview.addWidget(self.camera_notice)
+        self.camera_body.addLayout(preview_column, 2)
+        controls_column = QVBoxLayout()
+        self.camera_body.addLayout(controls_column, 3)
+        form = self._scroll_panel(controls_column)
+        capture = self._settings_card(form, "CAPTURA E ORIENTAÇÃO",
+                                      "Disponível com a câmera parada.")
+        self.fps = CameraSlider(0, CAMERA_FPS_MAX, integer=True)
+        self.fps.slider.setAccessibleName("FPS solicitado")
+        capture.addWidget(QLabel("FPS solicitado"))
+        capture.addWidget(self.fps)
         self.format = QComboBox()
         self.format.addItems(list(CAMERA_FORMATS))
         self.rotation = QComboBox()
         for value in CAMERA_ROTATIONS:
             self.rotation.addItem(f"{value}°", value)
         fields = QFormLayout()
-        fields.addRow("FPS solicitado", self.fps)
         fields.addRow("Formato", self.format)
         fields.addRow("Rotação", self.rotation)
-        form.addLayout(fields)
-        form.addWidget(QLabel("CONTROLES DE IMAGEM E DISPOSITIVO"))
+        capture.addLayout(fields)
         self.advanced = {}
         self.auto_controls = {}
         self.hardware_status = {}
         names = {
-            "pan": "Pan", "tilt": "Tilt", "contrast": "Contraste",
+            "pan": "Pan (horizontal)", "tilt": "Tilt (vertical)", "contrast": "Contraste",
             "sharpness": "Nitidez", "saturation": "Saturação",
             "exposure": "Exposição", "gain": "Ganho", "focus": "Foco",
             "white_balance": "Balanço de branco", "brightness": "Brilho",
             "gamma": "Gamma", "zoom": "Zoom UVC",
         }
-        basic = (
+        bounds = dict((key, (low, high)) for key, low, high in (
             ("pan", CAMERA_PAN_MIN, CAMERA_PAN_MAX),
             ("tilt", CAMERA_TILT_MIN, CAMERA_TILT_MAX),
             *[(key, CAMERA_IMAGE_CONTROL_MIN, CAMERA_IMAGE_CONTROL_MAX)
               for key in ("contrast", "sharpness", "saturation")],
-        )
-        for key, low, high in (*basic, *_CONTROLES_AVANCADOS):
-            row_control = QHBoxLayout()
-            enabled = QCheckBox(names[key])
-            value = QDoubleSpinBox()
-            value.setRange(low, high)
-            value.setDecimals(2)
-            row_control.addWidget(enabled, 1)
-            row_control.addWidget(value)
-            form.addLayout(row_control)
-            readback = QLabel("Sem leitura do driver")
-            readback.setWordWrap(True)
-            readback.setObjectName("hint")
-            form.addWidget(readback)
-            self.hardware_status[key] = readback
-            self.advanced[key] = (enabled, value)
-            if key in ("exposure", "focus", "white_balance"):
-                auto = QCheckBox(names[key] + " automática" if key != "focus" else "Foco automático")
-                form.addWidget(auto)
-                self.auto_controls[key] = auto
-                auto.clicked.connect(lambda checked, manual=enabled: manual.setChecked(False) if checked else None)
-                enabled.clicked.connect(lambda checked, automatic=auto: automatic.setChecked(False) if checked else None)
-        self.apply_camera = QPushButton("Aplicar ajustes ao vivo")
+            *_CONTROLES_AVANCADOS))
+        for title, keys in (
+            ("LUZ E EXPOSIÇÃO", ("brightness", "exposure", "gain", "gamma")),
+            ("COR E DEFINIÇÃO", ("contrast", "saturation", "sharpness", "white_balance")),
+            ("FOCO E POSICIONAMENTO", ("focus", "zoom", "pan", "tilt")),
+        ):
+            group = self._settings_card(form, title)
+            for key in keys:
+                enabled = QCheckBox(names[key] + " · manual")
+                group.addWidget(enabled)
+                if key in AUTO_STATUS:
+                    auto = QCheckBox("Automático")
+                    group.addWidget(auto)
+                    self.auto_controls[key] = auto
+                    auto.clicked.connect(lambda checked, manual=enabled: manual.setChecked(False) if checked else None)
+                    enabled.clicked.connect(lambda checked, automatic=auto: automatic.setChecked(False) if checked else None)
+                value = CameraSlider(*bounds[key])
+                value.slider.setAccessibleName(names[key])
+                group.addWidget(value)
+                readback = QLabel("Compatibilidade ainda não verificada")
+                readback.setWordWrap(True)
+                readback.setObjectName("hint")
+                group.addWidget(readback)
+                self.hardware_status[key] = readback
+                self.advanced[key] = (enabled, value)
+                enabled.toggled.connect(lambda checked, name=key: self._sync_camera_control(name))
+        form.addStretch(1)
+        actions = QHBoxLayout()
+        self.apply_camera = QPushButton("Aplicar e verificar")
         self.apply_camera.clicked.connect(self._apply_camera)
-        form.addWidget(self.apply_camera)
-        self.restore_camera = QPushButton("Restaurar valores anteriores")
+        self.restore_camera = QPushButton("Restaurar")
         self.restore_camera.clicked.connect(self._restore_camera)
-        form.addWidget(self.restore_camera)
+        self.save_camera = QPushButton("Salvar")
+        self.save_camera.setObjectName("primaryAction")
+        self.save_camera.clicked.connect(self._save_camera)
+        for button in (self.apply_camera, self.restore_camera, self.save_camera):
+            actions.addWidget(button)
+        layout.addLayout(actions)
         self.stop_camera = QPushButton("Descartar ajustes temporários e parar câmera")
         self.stop_camera.clicked.connect(self._discard_and_stop_camera)
         self.stop_camera.hide()
-        form.addWidget(self.stop_camera)
-        self.save_camera = QPushButton("Salvar configuração de câmera")
-        self.save_camera.clicked.connect(self._save_camera)
-        form.addWidget(self.save_camera)
-        form.addStretch(1)
+        layout.addWidget(self.stop_camera)
 
     def _build_production(self):
         layout = QVBoxLayout(self.production_section)
+        layout.setContentsMargins(0, 0, 0, 0)
         form = self._scroll_panel(layout)
-        form.addWidget(QLabel("MODO PRODUÇÃO · F2"))
-        note = QLabel("Análise automática e rastreamento iniciam habilitados sempre que o ODIN abre. "
-                      "Alterações valem para esta execução; as demais preferências são mantidas. "
-                      "O Qt continua em validação, sem registros industriais.")
-        note.setWordWrap(True)
-        form.addWidget(note)
+        self.production_body = QHBoxLayout()
+        self.production_body.setSpacing(10)
+        form.addLayout(self.production_body)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        self.production_body.addLayout(left, 1)
+        self.production_body.addLayout(right, 1)
+        automatic = self._settings_card(left, "AUTOMAÇÃO F2",
+            "Estas duas opções iniciam habilitadas sempre que o ODIN abre.")
         self.automatic = QCheckBox("Análise automática")
         self.tracking = QCheckBox("Rastreamento automático da placa")
-        self.save_results = QCheckBox("Salvamento automático de NG · últimas 200 fotos")
-        for control in (self.automatic, self.tracking, self.save_results):
-            form.addWidget(control)
-        form.addWidget(QLabel("TURNOS · HORÁRIO LOCAL"))
-        shift_form = QFormLayout()
+        for control, description in ((self.automatic, "Inicia a inspeção ao detectar a placa energizada."),
+                                     (self.tracking, "Acompanha posição e orientação da placa.")):
+            automatic.addWidget(control)
+            note = QLabel(description)
+            note.setWordWrap(True)
+            note.setObjectName("hint")
+            automatic.addWidget(note)
+        storage = self._settings_card(left, "EVIDÊNCIAS E REGISTROS",
+                                     "Log: 1.000 ciclos por arquivo · até 10 arquivos.")
+        self.save_results = QCheckBox("Salvar fotos NG automaticamente")
+        storage.addWidget(self.save_results)
+        note = QLabel("Retém as 200 imagens automáticas mais recentes. O Qt continua em validação segregada.")
+        note.setWordWrap(True)
+        note.setObjectName("hint")
+        storage.addWidget(note)
+        shifts = self._settings_card(right, "TURNOS · HORÁRIO LOCAL",
+                                    "Contadores zeram no início de cada turno.")
         self.shift_times = []
+        shift_form = QFormLayout()
         for index in range(1, 4):
             editor = QTimeEdit()
             editor.setDisplayFormat("HH:mm")
-            shift_form.addRow(f"Início do {index}º turno", editor)
+            shift_form.addRow(f"{index}º turno", editor)
             self.shift_times.append(editor)
-        form.addLayout(shift_form)
-        shift_note = QLabel("Cada turno termina no início do próximo. "
-                            "O início do 3º turno é provisório (00:00) até ser ajustado.")
-        shift_note.setWordWrap(True)
-        form.addWidget(shift_note)
-        self.save_production = QPushButton("Salvar preferências de produção")
-        self.save_production.clicked.connect(self._save_production)
-        form.addWidget(self.save_production)
+        shifts.addLayout(shift_form)
+        note = QLabel("Cada turno termina no início do próximo. Confira o horário do terceiro turno.")
+        note.setWordWrap(True)
+        note.setObjectName("hint")
+        shifts.addWidget(note)
+        left.addStretch(1)
+        right.addStretch(1)
         form.addStretch(1)
+        self.save_production = QPushButton("Salvar preferências de produção")
+        self.save_production.setObjectName("primaryAction")
+        self.save_production.clicked.connect(self._save_production)
+        layout.addWidget(self.save_production)
 
     def _save_production(self):
         if QMessageBox.question(self, "Preferências F2", "Salvar para a próxima abertura da operação?") != QMessageBox.StandardButton.Yes:
@@ -321,12 +386,15 @@ class SettingsPage(QWidget):
         self.camera_original = None
         self.camera_dirty = False
         self.camera_waiting = False
+        self._camera_batch = {}
+        self._camera_failures.clear()
+        self._camera_restoring = False
         self._last_camera_preview = 0.0
         self.camera_preview.clear()
         self.camera_preview.setText("Aguardando câmera" if self.camera_live else "Câmera parada")
         self.camera_profile.clear()
         for label in self.hardware_status.values():
-            label.setText("Sem leitura do driver")
+            label.setText("Compatibilidade ainda não verificada")
         context = self.camera_controller.live_control_context() if self.camera_live else None
         if context:
             self.camera_original = dict(context["settings"])
@@ -343,7 +411,7 @@ class SettingsPage(QWidget):
             enabled.setChecked(settings[key + "_enabled"])
             value.setValue(settings[key])
             enabled.setEnabled(camera_idle or context is not None)
-            value.setEnabled(camera_idle or context is not None)
+            value.setEnabled(enabled.isEnabled() and enabled.isChecked())
         for key, checkbox in self.auto_controls.items():
             checkbox.setChecked(settings[key + "_auto"])
             checkbox.setEnabled(camera_idle or context is not None)
@@ -354,9 +422,12 @@ class SettingsPage(QWidget):
         self.restore_camera.setEnabled(False)
         self.stop_camera.hide()
         self.camera_notice.setText(
-            "Parâmetros aplicados na próxima conexão." if camera_idle else
-            "Aplique os ajustes para ver o efeito; salve ou restaure antes de sair. FPS, formato e rotação exigem câmera parada."
+            "Câmera parada. Preferências não verificadas serão solicitadas na próxima conexão." if camera_idle else
+            "Arraste os controles manuais e clique em Aplicar e verificar. O driver precisa confirmar a leitura antes de salvar. "
+            "Faixas são limites do ODIN, não do fabricante."
         )
+        if context:
+            self._refresh_camera_controls(context)
         production = self.session.production_settings()
         self.automatic.setChecked(production["automatic"])
         self.tracking.setChecked(production["tracking"])
@@ -503,7 +574,13 @@ class SettingsPage(QWidget):
         updates = {}
         for key, (enabled, value) in self.advanced.items():
             updates[key + "_enabled"] = enabled.isChecked()
-            updates[key] = value.value()
+            # Disabled sliders display a readback but must not silently change stored preferences.
+            if enabled.isChecked():
+                updates[key] = value.value()
+            elif self.camera_original is not None:
+                updates[key] = self.camera_original[key]
+            else:
+                updates[key] = value.value()
         for key, checkbox in self.auto_controls.items():
             updates[key + "_auto"] = checkbox.isChecked()
         return updates
@@ -543,10 +620,16 @@ class SettingsPage(QWidget):
             self.save_camera.setEnabled(False)
             self.restore_camera.setEnabled(False)
             self.stop_camera.setVisible(self.camera_dirty or self.camera_waiting)
+            for enabled, value in self.advanced.values():
+                enabled.setEnabled(False)
+                value.setEnabled(False)
+            for auto in self.auto_controls.values():
+                auto.setEnabled(False)
             return
         self.stop_camera.hide()
         if snapshot.frame is not None:
-            image = self.convert(snapshot.frame).scaled(QSize(480, 260), Qt.AspectRatioMode.KeepAspectRatio,
+            size = self.camera_preview.contentsRect().size()
+            image = self.convert(snapshot.frame).scaled(size.boundedTo(QSize(900, 280)), Qt.AspectRatioMode.KeepAspectRatio,
                                                         Qt.TransformationMode.SmoothTransformation)
             self.camera_preview.setPixmap(QPixmap.fromImage(image))
         resolution = " × ".join(map(str, snapshot.resolucao or ()))
@@ -563,28 +646,68 @@ class SettingsPage(QWidget):
                                if not enabled.isChecked() else self.camera_original[key])
             for key, checkbox in self.auto_controls.items():
                 checkbox.setChecked(self.camera_original[key + "_auto"])
+        self._refresh_camera_controls(context)
+
+    def _sync_camera_control(self, key):
+        enabled, value = self.advanced[key]
+        value.setEnabled(enabled.isEnabled() and enabled.isChecked())
+
+    def _refresh_camera_controls(self, context):
         self.camera_waiting = bool(context["pending"])
-        for key, label in self.hardware_status.items():
+        if not self.camera_waiting and self._camera_batch:
+            failures = verify_camera_updates(self._camera_batch, context)
+            self._camera_failures.difference_update(self._camera_batch)
+            self._camera_failures.update(failures)
+            self._camera_batch.clear()
+            if self._camera_restoring and not self._camera_failures:
+                self.camera_dirty = False
+            self._camera_restoring = False
+            self.status.setText("Ajustes não confirmados: " + ", ".join(sorted(self._camera_failures))
+                                if self._camera_failures else "Ajustes confirmados pelo driver.")
+        for key, (enabled, value) in self.advanced.items():
             entry = context["status"].get(key, {})
-            read = entry.get("valor_lido")
-            if read is None:
-                read = context["values"].get(key)
-            state = str(entry.get("status", "sem confirmação")).replace("_", " ")
-            text = f"Driver: {state} · leitura: {read if read is not None else '—'}"
+            label = self.hardware_status[key]
+            text = driver_description(entry, context["values"].get(key))
             if key in self.auto_controls:
-                auto_key = {"exposure": "auto_exposure", "focus": "autofocus", "white_balance": "auto_white_balance"}[key]
-                automatic = context["status"].get(auto_key, {}).get("status")
-                if automatic:
-                    text += " · auto: " + str(automatic).replace("_", " ")
+                auto_entry = context["status"].get(AUTO_STATUS[key], {})
+                text += " · Auto: " + driver_description(auto_entry)
+                self.auto_controls[key].setEnabled(not self.camera_waiting
+                    and auto_entry.get("status") != "nao_suportado")
             label.setText(text)
-        for enabled, value in self.advanced.values():
-            enabled.setEnabled(True)
-            value.setEnabled(True)
-        for checkbox in self.auto_controls.values():
-            checkbox.setEnabled(True)
+            enabled.setEnabled(not self.camera_waiting and entry.get("status") != "nao_suportado")
+            self._sync_camera_control(key)
         self.apply_camera.setEnabled(not self.camera_waiting)
-        self.save_camera.setEnabled(not self.camera_waiting)
+        self.save_camera.setEnabled(not self.camera_waiting and not self._camera_failures)
         self.restore_camera.setEnabled(self.camera_dirty and not self.camera_waiting)
+        self.stop_camera.setVisible(bool(self._camera_failures))
+
+    def _submit_camera_updates(self, updates, *, restoring=False):
+        context = self.camera_controller.live_control_context()
+        if context is None or context["pending"]:
+            raise RuntimeError("Aguarde a câmera e os ajustes pendentes.")
+        changed_keys = {key: value for key, value in updates.items()
+                        if context["settings"].get(key) != value}
+        # Enabling manual also writes the value in the canonical controller.
+        for key in self.advanced:
+            if changed_keys.get(key + "_enabled"):
+                changed_keys[key] = updates[key]
+        changed = self.camera_controller.apply_live_controls(updates)
+        if changed:
+            self._camera_batch = changed_keys
+            self._camera_restoring = restoring
+            self.camera_dirty = True
+            self.camera_waiting = True
+            for enabled, slider in self.advanced.values():
+                enabled.setEnabled(False)
+                slider.setEnabled(False)
+            for auto in self.auto_controls.values():
+                auto.setEnabled(False)
+            self.apply_camera.setEnabled(False)
+            self.save_camera.setEnabled(False)
+            self.restore_camera.setEnabled(False)
+        elif restoring and not self._camera_failures:
+            self.camera_dirty = False
+        return changed
 
     def _discard_and_stop_camera(self):
         if not self.camera_live or self.camera_controller is None:
@@ -596,20 +719,19 @@ class SettingsPage(QWidget):
             return
         self.camera_dirty = False
         self.camera_waiting = False
+        self._camera_batch.clear()
+        self._camera_failures.clear()
+        self._camera_restoring = False
         self.camera_controller.stop()
 
     def _apply_camera(self):
         if not self.camera_live or self.camera_original is None:
             return False
         try:
-            changed = self.camera_controller.apply_live_controls(self._manual_updates())
-            self.camera_dirty = self.camera_dirty or changed
-            self.camera_waiting = changed
-            if changed:
-                self.apply_camera.setEnabled(False)
-                self.save_camera.setEnabled(False)
-                self.restore_camera.setEnabled(False)
-            self.status.setText("Ajustes enviados ao serviço; confira a leitura real do driver.")
+            updates = self._manual_updates()
+            self._submit_camera_updates(updates)
+            self.status.setText("Ajustes enviados; aguarde a leitura real do driver." if self.camera_waiting else
+                                "Nenhum novo ajuste enviado. Confira os estados dos controles.")
             return True
         except Exception as exc:
             self.status.setText(str(exc))
@@ -620,17 +742,15 @@ class SettingsPage(QWidget):
             return
         try:
             updates = {key: self.camera_original[key] for key in self._manual_updates_keys()}
-            changed = self.camera_controller.apply_live_controls(updates)
+            changed = self._submit_camera_updates(updates, restoring=True)
             for key, (enabled, value) in self.advanced.items():
                 enabled.setChecked(updates[key + "_enabled"])
                 value.setValue(updates[key])
             for key, checkbox in self.auto_controls.items():
                 checkbox.setChecked(updates[key + "_auto"])
-            self.camera_dirty = False
-            self.camera_waiting = changed
-            self.restore_camera.setEnabled(False)
+            self.restore_camera.setEnabled(not changed and self.camera_dirty)
             self.apply_camera.setEnabled(not changed)
-            self.save_camera.setEnabled(not changed)
+            self.save_camera.setEnabled(not changed and not self._camera_failures)
             self.status.setText("Restauração solicitada; confira a confirmação do driver.")
         except Exception as exc:
             self.status.setText(str(exc))
@@ -645,8 +765,14 @@ class SettingsPage(QWidget):
         try:
             updates = self._manual_updates()
             if self.camera_live:
-                if not self._apply_camera():
-                    return
+                context = self.camera_controller.live_control_context()
+                if context is None or context["pending"] or self.camera_waiting or self._camera_failures:
+                    raise ValueError("Aguarde a confirmação dos ajustes pelo driver.")
+                if any(context["settings"].get(key) != value for key, value in updates.items()):
+                    raise ValueError("Clique em Aplicar e verificar antes de salvar.")
+                # Only persist changed fields, preserving untouched preferences.
+                updates = {key: value for key, value in updates.items()
+                           if self.camera_original.get(key) != value}
             else:
                 updates.update({
                     "fps": self.fps.value(),

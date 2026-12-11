@@ -652,6 +652,27 @@ CI anterior Linux aprovada, Windows falhou na assertiva de permissão
 POSIX do teste de atalho Linux; corrigida somente a checagem dependente
 de plataforma. Novo gate e validação física pendentes.
 
+### Configurações Câmera e Modo produção — organização responsiva
+
+Câmera: preview separado dos controles, ações fixas, grupos de luz,
+cor e foco/posição, sliders de arraste com leitura numérica e precisão
+anterior de duas casas (FPS inteiro). Modo produção: automação,
+evidências e turnos em cartões; layout muda de coluna dupla para
+vertical conforme largura. Sem alterar regras/limites de produção.
+Sliders não chamam driver por movimento. Aplicar e verificar envia
+ajustes pelo controlador/worker existente. Indicação distingue
+desconhecido, não suportado e leitura confirmada. Um get() zero sozinho
+não comprova suporte; set() positivo sem readback correspondente não
+autoriza salvar uma alteração ao vivo. Recusa de valor não comprova
+ausência de suporte, permite tentar outro valor ou restaurar. Ajustes
+pendentes bloqueiam edição e gravação; restauração usa baseline
+existente. Preferências offline continuam explícitas e não verificadas.
+Faixas são limites do ODIN, não capacidades UVC enumeradas; confirmação
+física e faixas reais dependem da câmera/backend. Sem sondagem invasiva,
+novo timer/worker, dependência ou mudança no motor F2/F3.
+CI Qt anterior aprovada em ambos sistemas (48832384350). Testes de
+slider, readback falso, bloqueio de gravação e restauração adicionados.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
