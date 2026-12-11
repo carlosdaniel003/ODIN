@@ -278,6 +278,19 @@ ou vértice selecionado, desfazer ponto do contorno e ajustar zoom.
 Nenhuma alteração nos motores ou julgamentos. Ajuste de câmera ao vivo
 e paridade física permanecem pendentes. Reteste automatizado pendente.
 
+### Paridade — ajustes de câmera ao vivo (etapa 4)
+
+A aba Câmera consome os snapshots do controlador existente para preview
+limitado a 480 × 260 e cadência de até 150 ms entre atualizações. Mostra
+resolução/FPS/formato reais e status/readback de cada controle. Aplicar
+explicitamente envia apenas as chaves UVC alteradas ao serviço canônico;
+nenhuma chamada direta ao driver pela UI, nova thread ou timer. FPS,
+formato e rotação permanecem bloqueados enquanto conectada. Salvar persiste
+as preferências; restaurar envia os valores anteriores. A navegação fica
+bloqueada enquanto há ajustes temporários ou comandos pendentes. A
+confirmação física continua pertencendo ao driver e exige reteste.
+Nenhuma alteração nos motores de inspeção ou na liberação produtiva.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

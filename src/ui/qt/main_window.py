@@ -369,7 +369,7 @@ class MainWindow(QMainWindow):
         self.roi_page.back.connect(self._back_to_dashboard)
         self.roi_page.applied.connect(self._rois_applied)
         self.pages.addWidget(self.roi_page)
-        self.settings_page = SettingsPage(self.engineering, self._reference_camera_frame, qimage_from_bgr)
+        self.settings_page = SettingsPage(self.engineering, self._reference_camera_frame, qimage_from_bgr, self.camera)
         self.settings_page.back.connect(self._back_to_dashboard)
         self.settings_page.changed.connect(self._reset_verdict)
         self.pages.addWidget(self.settings_page)
@@ -985,6 +985,8 @@ class MainWindow(QMainWindow):
         self._sync_engineering_actions()
 
     def _camera_snapshot(self, snapshot):
+        if self.pages.currentWidget() is self.settings_page:
+            self.settings_page.update_camera_snapshot(snapshot)
         if self.pages.currentWidget() is self.f2_page:
             if self._f2_session is None:
                 self.f2_page.update_live_snapshot(snapshot)
@@ -1200,6 +1202,9 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText("Seleção temporária e guias removidas da visualização.")
 
     def closeEvent(self, event):  # noqa: N802
+        if self.pages.currentWidget() is self.settings_page and not self.settings_page.can_leave():
+            event.ignore()
+            return
         if self._f2_session is not None:
             self.stop_f2_validation()
         if self._job is not None:

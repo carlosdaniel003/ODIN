@@ -72,6 +72,42 @@ class QtLedCameraTests(unittest.TestCase):
             pool.waitForDone(5000)
             camera.timer.stop()
 
+    def test_live_controls_use_existing_service_and_preserve_transport(self):
+        from src.ui.qt.camera_controller import CameraController
+        from src.infra.config_repository import ConfigRepository
+        from src.platform.camera_advanced_config import instalar_normalizacao_config_repository
+        instalar_normalizacao_config_repository()
+        class Service:
+            def __init__(self):
+                self.settings = ConfigRepository.normalizar_configuracoes_camera(
+                    {"width": 640, "height": 480, "rotation": 180, "fps": 20})
+                self.calls = []
+            def obter_snapshot(self):
+                return SimpleNamespace(estado="conectada")
+            def obter_configuracoes_camera(self):
+                return dict(self.settings)
+            def obter_status_controles_camera(self):
+                return {}
+            def obter_valores_controles_camera_ao_vivo(self):
+                return {}
+            def tem_configuracoes_camera_ao_vivo_pendentes(self):
+                return False
+            def atualizar_configuracoes_camera_ao_vivo(self, settings, keys):
+                self.calls.append(keys)
+                self.settings = settings
+        camera = CameraController(QThreadPool())
+        camera.state = "live"
+        camera.service = Service()
+        before = dict(camera.service.settings)
+        self.assertTrue(camera.apply_live_controls({"brightness_enabled": True, "brightness": 30}))
+        self.assertEqual({"brightness", "brightness_enabled"}, set(camera.service.calls[0]))
+        for key in ("width", "height", "rotation", "fps", "format"):
+            self.assertEqual(before[key], camera.service.settings[key])
+        self.assertFalse(camera.apply_live_controls({"brightness_enabled": True, "brightness": 30}))
+        with self.assertRaises(ValueError):
+            camera.apply_live_controls({"rotation": 90})
+        self.assertEqual(1, len(camera.service.calls))
+
     def test_cancel_does_not_start_service(self):
         from src.ui.qt.camera_controller import CameraController
 

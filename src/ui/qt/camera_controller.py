@@ -108,6 +108,48 @@ class CameraController(QObject):
             self._last_status = text
             self.status_changed.emit(text)
 
+    def live_control_context(self):
+        if self.state != "live" or self.service is None:
+            return None
+        service = self.service
+        snapshot = service.obter_snapshot()
+        if snapshot.estado != "conectada":
+            return None
+        return {
+            "settings": service.obter_configuracoes_camera(),
+            "status": service.obter_status_controles_camera(),
+            "values": service.obter_valores_controles_camera_ao_vivo(),
+            "pending": service.tem_configuracoes_camera_ao_vivo_pendentes(),
+        }
+
+    def apply_live_controls(self, updates):
+        """Submit only optical/UVC settings through the canonical capture worker."""
+        context = self.live_control_context()
+        if context is None:
+            raise RuntimeError("A câmera não está conectada.")
+        if context["pending"]:
+            raise RuntimeError("Há ajustes anteriores aguardando aplicação pela câmera.")
+        from src.platform.camera_live_control_service import CameraLiveControlServiceMixin
+        manual = CameraLiveControlServiceMixin._PROPRIEDADES_MANUAIS
+        automatic = CameraLiveControlServiceMixin._CONTROLES_AUTOMATICOS
+        allowed = set(manual) | {key + "_enabled" for key in manual} | set(automatic)
+        if set(updates) - allowed:
+            raise ValueError("Resolução, FPS, formato e rotação exigem câmera parada.")
+        previous = context["settings"]
+        current = dict(previous)
+        current.update(updates)
+        current = ConfigRepository.normalizar_configuracoes_camera(current)
+        changed = {key for key in allowed if previous.get(key) != current.get(key)}
+        # Explicit Apply means enabling manual also applies the chosen value.
+        for key in manual:
+            if key + "_enabled" in changed and current.get(key + "_enabled"):
+                changed.add(key)
+        if "focus_enabled" in changed and "focus_auto" in automatic:
+            changed.add("focus_auto")
+        if changed:
+            self.service.atualizar_configuracoes_camera_ao_vivo(current, sorted(changed))
+        return bool(changed)
+
     def set_master_resolution(self, resolution):
         if self.state != "idle":
             raise RuntimeError("Pare a câmera antes de trocar a resolução mestre.")
