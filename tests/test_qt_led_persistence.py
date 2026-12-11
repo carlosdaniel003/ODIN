@@ -31,6 +31,24 @@ class QtPersistenceTests(unittest.TestCase):
         from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
         return criar_segmento_livre_por_pontos([(30, 30), (50, 30), (48, 45), (30, 45)], "LED_001")
 
+    def test_create_empty_project_then_save_masks(self):
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        original = self.session.save_project("ORIGINAL", new=True)
+        new = self.session.create_project("Novo")
+        self.assertEqual([], new.rois)
+        self.assertIsNone(new.resolution)
+        self.assertIs(original, self.session.draft)
+        with self.assertRaises(ValueError):
+            self.session.create_project("NOVO")
+        with self.assertRaises(ValueError):
+            self.session.create_project(" ")
+        self.session.use_project(new)
+        self.session.apply_rois([self.make_roi()], (100, 80))
+        result = self.session.save_project("NOVO")
+        self.assertEqual((100, 80), result.resolution)
+        self.assertEqual(1, len(result.rois))
+        self.assertEqual(original.rois[0].to_dict(), self.session.read_project("ORIGINAL").rois[0].to_dict())
+
     def test_save_and_reload_polygon_with_master_resolution(self):
         roi = self.make_roi()
         self.session.apply_rois([roi], (100, 80))

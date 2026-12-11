@@ -222,6 +222,20 @@ ESC, mudança de ferramenta e reinício descartam o desenho pendente.
 Mantém fallback legado de segmento padrão em arrastes abaixo do comprimento
 mínimo. Nenhum algoritmo de inspeção é alterado. Reteste físico pendente.
 
+### Paridade — navegador compacto de projetos
+
+Carregar LEDs passa a Carregar projetos. Lista lateral rolável com busca,
+largura limitada e preview de foto/ROIs e resumo de resolução/referências
+em painel principal. Hover com debounce de 85 ms e cache LRU de quatro
+projetos; ao sair da lista restaura a seleção. Hover e busca não alteram
+rascunho nem configuração; confirmação relê o projeto salvo. Novo projeto
+cria entrada vazia pelo repositório existente, sem copiar máscaras nem
+trocar projeto ativo da sessão. Salvar rascunho e Salvar como novo continuam
+separados. Navegação disponível com câmera ligada; carregar projeto com
+resolução mestre incompatível exige parar câmera, sem renegociação silenciosa
+ou alteração de geometria. Não cria automaticamente novas fotos de preview
+nesta etapa. Testes e validação visual pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

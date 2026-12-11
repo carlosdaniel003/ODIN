@@ -426,7 +426,7 @@ class MainWindow(QMainWindow):
     def _sync_engineering_actions(self):
         available = self._job is None and self.camera.state in ("idle", "live")
         self.buttons[2].setEnabled(available and self._frame is not None)
-        self.buttons[3].setEnabled(available and self.camera.state == "idle")
+        self.buttons[3].setEnabled(available)
         self.buttons[4].setEnabled(available)
         self.buttons[5].setEnabled(available)
         self.buttons[6].setEnabled(available and self._frame is not None and
@@ -710,22 +710,36 @@ class MainWindow(QMainWindow):
         self._finish()
 
     def open_projects(self):
-        if self._job is None and self.camera.state == "idle":
+        if self._job is None and self.camera.state in ("idle", "live"):
+            if self._frozen:
+                self.resume_live()
             self.project_page.refresh()
             self.pages.setCurrentWidget(self.project_page)
 
     def _project_chosen(self, draft):
+        if self.camera.state == "live" and draft.resolution is not None:
+            frame = self._frame
+            if (frame is None or (frame.shape[1], frame.shape[0]) != draft.resolution
+                    or self.camera.master_resolution not in (None, draft.resolution)):
+                self.project_page.save_status.setText(
+                    "Resolução incompatível com a câmera atual. Pare a câmera antes de carregar este projeto.")
+                return
+        if self.camera.state not in ("idle", "live"):
+            self.project_page.save_status.setText("Aguarde a transição da câmera.")
+            return
         self.engineering.use_project(draft)
-        self._selection_visible = True
-        self.camera.set_master_resolution(draft.resolution)
+        self._selection_visible = bool(draft.rois)
+        if self.camera.state == "idle":
+            self.camera.set_master_resolution(draft.resolution)
         self._offline_views = None
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} carregado em memória: {len(draft.rois)} ROIs.")
         self._back_to_dashboard()
 
     def _project_saved(self, draft):
-        self._selection_visible = True
-        self.camera.set_master_resolution(draft.resolution)
+        self._selection_visible = bool(draft.rois)
+        if self.camera.state == "idle":
+            self.camera.set_master_resolution(draft.resolution)
         self._offline_views = None
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} salvo: {len(draft.rois)} ROIs.")
@@ -797,7 +811,7 @@ class MainWindow(QMainWindow):
         if self._job is not None or self._frame is None or self._frozen:
             return
         if not self._selection_visible:
-            self.status.setText("Nenhuma ROI selecionada. Use Carregar LEDs ou Selecionar LEDs.")
+            self.status.setText("Nenhuma ROI selecionada. Use Carregar projetos ou Selecionar LEDs.")
             return
         try:
             inputs = self.engineering.analysis_inputs(self._frame)
@@ -1044,7 +1058,7 @@ class MainWindow(QMainWindow):
             ("Abrir imagem", "image", self.open_image),
             ("Tela ao vivo", "camera", self.toggle_camera),
             ("Selecionar LEDs", "target", self.open_roi_editor),
-            ("Carregar LEDs", "layers", self.open_projects),
+            ("Carregar projetos", "layers", self.open_projects),
             ("Configurações", "debug", self.open_settings),
             ("Produção F2", "play", self.open_f2),
             ("Analisar", "inspection", self.analyze),
@@ -1102,7 +1116,7 @@ class MainWindow(QMainWindow):
         self.details.setWordWrap(True)
         self.details.setObjectName("expertsHint")
         layout.addWidget(self.details)
-        note = QLabel("Engenharia: resultados manuais não registram produção. Salvamento explícito em Carregar LEDs.")
+        note = QLabel("Engenharia: resultados manuais não registram produção. Salvamento explícito em Carregar projetos.")
         note.setWordWrap(True)
         note.setObjectName("hint")
         layout.addWidget(note)

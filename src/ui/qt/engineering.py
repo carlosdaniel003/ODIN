@@ -133,6 +133,18 @@ class EngineeringSession:
                 return entry
         return {}
 
+    def create_project(self, name):
+        """Explicitly create an empty LED project via the canonical repository."""
+        name = normalizar_nome_projeto_led(name)
+        if not name:
+            raise ValueError("Informe o nome do projeto.")
+        self._strict_config()
+        if name in self.projects():
+            raise ValueError("Já existe um projeto com esse nome.")
+        if not self.repository.adicionar_projeto_led(name):
+            raise ValueError("Não foi possível criar o projeto.")
+        return self.read_project(name)
+
     def save_project(self, name, *, new=False):
         """Grava somente após ação explícita, sem sobrescrever calibrações avançadas."""
         name = normalizar_nome_projeto_led(name)

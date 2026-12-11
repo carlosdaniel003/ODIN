@@ -1,15 +1,16 @@
 """Internal Qt pages for project inspection and ROI draft editing."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import replace
 import math
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QImageReader, QKeySequence, QPainter, QPen, QPixmap, QPolygonF, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QInputDialog,
+    QButtonGroup, QFormLayout, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QInputDialog, QSizePolicy,
 )
 
 from src.core.roi_geometry import bbox_roi, ponto_dentro_roi, pontos_segmento, roi_dentro_imagem
@@ -34,71 +35,152 @@ def page_heading(layout, title, back):
     layout.addLayout(row)
 
 
+class ProjectList(QListWidget):
+    """Keep the preview visible alongside the entire scrollable list."""
+    pointer_left = Signal()
+
+    def viewportEvent(self, event):  # noqa: N802
+        if event.type() == QEvent.Type.Leave:
+            self.pointer_left.emit()
+        return super().viewportEvent(event)
+
+
 class ProjectPage(QWidget):
     chosen = Signal(object)
     saved = Signal(object)
     back = Signal()
+    CACHE_LIMIT = 4
 
     def __init__(self, session):
         super().__init__()
         self.session = session
         self.current = None
+        self._cache = OrderedDict()
+        self._preview_name = None
+        self._hover_name = None
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(85)
+        self._hover_timer.timeout.connect(self._show_hover)
         layout = QVBoxLayout(self)
-        page_heading(layout, "PROJETOS LED", self.back.emit)
-        self.selector = QComboBox()
-        self.selector.currentTextChanged.connect(self._load)
-        layout.addWidget(self.selector)
-        self.info = QLabel()
-        self.info.setWordWrap(True)
-        layout.addWidget(self.info)
+        page_heading(layout, "CARREGAR PROJETOS", self.back.emit)
+
+        self.save_status = QLabel()
+        self.save_status.setWordWrap(True)
+        self.save_status.setObjectName("hint")
+        layout.addWidget(self.save_status)
+
         content = QHBoxLayout()
+        content.setSpacing(10)
+        sidebar = QFrame()
+        sidebar.setObjectName("toolbarCard")
+        sidebar.setMinimumWidth(200)
+        sidebar.setMaximumWidth(285)
+        sidebar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        navigation = QVBoxLayout(sidebar)
+        self.count = QLabel("PROJETOS")
+        self.count.setObjectName("imageHeading")
+        navigation.addWidget(self.count)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar projeto...")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._filter)
+        navigation.addWidget(self.search)
+        self.selector = ProjectList()
+        self.selector.setMouseTracking(True)
+        self.selector.viewport().setMouseTracking(True)
+        self.selector.setUniformItemSizes(True)
+        self.selector.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.selector.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.selector.currentItemChanged.connect(self._selection_changed)
+        self.selector.itemEntered.connect(self._queue_hover)
+        self.selector.pointer_left.connect(self._restore_selected)
+        navigation.addWidget(self.selector, 1)
+        management = QHBoxLayout()
+        self.rename_button = QPushButton("Renomear")
+        self.rename_button.clicked.connect(self._rename)
+        management.addWidget(self.rename_button, 1)
+        self.up_button = QPushButton("↑")
+        self.up_button.setToolTip("Subir projeto")
+        self.up_button.clicked.connect(lambda: self._move(-1))
+        management.addWidget(self.up_button)
+        self.down_button = QPushButton("↓")
+        self.down_button.setToolTip("Descer projeto")
+        self.down_button.clicked.connect(lambda: self._move(1))
+        management.addWidget(self.down_button)
+        navigation.addLayout(management)
+        self.new_button = QPushButton("Novo projeto")
+        self.new_button.setObjectName("primaryAction")
+        self.new_button.clicked.connect(self._new_project)
+        navigation.addWidget(self.new_button)
+        content.addWidget(sidebar)
+
         preview_panel = QFrame()
         preview_panel.setObjectName("imageCard")
         preview_layout = QVBoxLayout(preview_panel)
-        preview_title = QLabel("PREVIEW DO PROJETO")
-        preview_title.setObjectName("imageHeading")
-        preview_layout.addWidget(preview_title)
+        self.preview_title = QLabel("PREVIEW DO PROJETO")
+        self.preview_title.setObjectName("imageHeading")
+        self.preview_title.setWordWrap(True)
+        preview_layout.addWidget(self.preview_title)
         self.preview = RoiCanvas()
         self.preview.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.preview.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         preview_layout.addWidget(self.preview, 1)
-        self.preview_status = QLabel("Selecione um projeto.")
+        self.preview_status = QLabel("Passe o mouse sobre um projeto.")
         self.preview_status.setObjectName("hint")
         self.preview_status.setWordWrap(True)
         preview_layout.addWidget(self.preview_status)
-        content.addWidget(preview_panel, 3)
-        self.refs = QListWidget()
-        content.addWidget(self.refs, 2)
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        preview_layout.addWidget(self.info)
+        self.refs = QLabel()
+        self.refs.setWordWrap(True)
+        self.refs.setObjectName("hint")
+        preview_layout.addWidget(self.refs)
+        content.addWidget(preview_panel, 1)
         layout.addLayout(content, 1)
-        self.confirm = QPushButton("Usar projeto nesta sessão")
+
+        actions = QHBoxLayout()
+        self.save_button = QPushButton("Salvar rascunho")
+        self.save_button.clicked.connect(lambda: self._save(False))
+        actions.addWidget(self.save_button)
+        self.save_as_button = QPushButton("Salvar como novo")
+        self.save_as_button.clicked.connect(lambda: self._save(True))
+        actions.addWidget(self.save_as_button)
+        actions.addStretch(1)
+        self.confirm = QPushButton("Carregar projeto")
         self.confirm.setObjectName("primaryAction")
         self.confirm.clicked.connect(self._choose)
-        layout.addWidget(self.confirm)
-        management = QHBoxLayout()
-        for label, callback in (("Renomear", self._rename),
-                                ("Subir", lambda: self._move(-1)),
-                                ("Descer", lambda: self._move(1))):
-            button = QPushButton(label)
-            button.clicked.connect(lambda checked=False, fn=callback: fn())
-            management.addWidget(button)
-        layout.addLayout(management)
-        self.save_name = QLineEdit()
-        self.save_name.setPlaceholderText("Nome de um novo projeto")
-        layout.addWidget(self.save_name)
-        row = QHBoxLayout()
-        save = QPushButton("Salvar rascunho no projeto atual")
-        save.clicked.connect(lambda: self._save(False))
-        row.addWidget(save)
-        save_as = QPushButton("Salvar como novo projeto")
-        save_as.clicked.connect(lambda: self._save(True))
-        row.addWidget(save_as)
-        layout.addLayout(row)
-        self.save_status = QLabel("")
-        self.save_status.setWordWrap(True)
-        layout.addWidget(self.save_status)
+        actions.addWidget(self.confirm)
+        layout.addLayout(actions)
+        self._sync_actions()
+
+    def _selected_name(self):
+        item = self.selector.currentItem()
+        return item.text() if item is not None and not item.isHidden() else ""
+
+    def select_project(self, name):
+        items = self.selector.findItems(name, Qt.MatchFlag.MatchExactly)
+        if items and not items[0].isHidden():
+            self.selector.setCurrentItem(items[0])
+            return True
+        return False
+
+    def _sync_actions(self):
+        name = self._selected_name()
+        self.confirm.setEnabled(self.current is not None and bool(name))
+        self.confirm.setText("Carregar projeto")
+        self.confirm.setToolTip(f"Carregar {name}" if name else "Selecione um projeto")
+        self.rename_button.setEnabled(bool(name))
+        row = self.selector.currentRow()
+        self.up_button.setEnabled(bool(name) and row > 0 and not self.search.text())
+        self.down_button.setEnabled(bool(name) and 0 <= row < self.selector.count()-1 and not self.search.text())
+        has_rois = bool(self.session.draft.rois) and self.session.draft.resolution is not None
+        self.save_button.setEnabled(has_rois and bool(self.session.draft.name))
+        self.save_as_button.setEnabled(has_rois)
 
     def _rename(self):
-        old = self.selector.currentText()
+        old = self._selected_name()
         if not old:
             return
         name, ok = QInputDialog.getText(self, "Renomear projeto", "Novo nome:", text=old)
@@ -109,24 +191,40 @@ class ProjectPage(QWidget):
         except Exception as exc:
             self.save_status.setText(str(exc))
             return
-        self.refresh()
-        self.selector.setCurrentText(new)
+        self.refresh(preferred=new)
         self.save_status.setText("Projeto renomeado.")
 
     def _move(self, delta):
-        name = self.selector.currentText()
-        if not name:
+        name = self._selected_name()
+        if not name or self.search.text():
             return
         try:
             self.session.move_project(name, delta)
         except Exception as exc:
             self.save_status.setText(str(exc))
             return
-        self.refresh()
-        self.selector.setCurrentText(name)
+        self.refresh(preferred=name)
+
+    def _new_project(self):
+        name, ok = QInputDialog.getText(
+            self, "Novo projeto", "Nome do projeto vazio (sem copiar máscaras):")
+        if not ok:
+            return
+        try:
+            draft = self.session.create_project(name)
+        except Exception as exc:
+            self.save_status.setText(str(exc))
+            return
+        self.refresh(preferred=draft.name)
+        self.save_status.setText(f"{draft.name} criado. Carregue-o para iniciar a parametrização.")
+        # A criação não troca o projeto em uso. Carregar é uma ação separada.
 
     def _save(self, new):
-        name = self.save_name.text() if new else self.session.draft.name
+        name = self.session.draft.name
+        if new:
+            name, ok = QInputDialog.getText(self, "Salvar como novo", "Nome do novo projeto:")
+            if not ok:
+                return
         if not name.strip():
             self.save_status.setText("Informe um nome ou carregue um projeto existente.")
             return
@@ -137,86 +235,155 @@ class ProjectPage(QWidget):
         except Exception as exc:
             self.save_status.setText(str(exc))
             return
+        self._cache.clear()
         self.save_status.setText("Projeto salvo.")
         self.saved.emit(draft)
 
-    def refresh(self):
+    def refresh(self, preferred=None):
+        self._hover_timer.stop()
+        self._hover_name = None
+        self._cache.clear()
+        self._preview_name = None
+        self.current = None
         self.save_status.setText(f"Rascunho atual: {self.session.draft.name or 'sem nome'} · {len(self.session.draft.rois)} ROIs")
-        self.save_name.clear()
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
         self.selector.blockSignals(True)
         self.selector.clear()
         try:
             names = self.session.projects()
             self.selector.addItems(names)
-            index = self.selector.findText(self.session.draft.name)
-            if index >= 0:
-                self.selector.setCurrentIndex(index)
-            self.selector.blockSignals(False)
-            self._load(self.selector.currentText())
+            for index in range(self.selector.count()):
+                item = self.selector.item(index)
+                item.setToolTip(item.text())
+            if not self.select_project(preferred or self.session.draft.name) and names:
+                self.selector.setCurrentRow(0)
+            self.count.setText(f"PROJETOS · {len(names)}")
         except Exception as exc:
+            self.save_status.setText(str(exc))
+        finally:
             self.selector.blockSignals(False)
-            self.current = None
-            self.confirm.setEnabled(False)
-            self.preview.clear_image()
-            self.preview_status.setText("Não foi possível carregar os projetos.")
-            self.info.setText(str(exc))
+        self._selection_changed()
 
-    def _load_preview(self, draft):
-        try:
-            path = localizar_arquivo_preview_projeto_led(self.session.repository, draft.name)
-            if path is None:
-                self.preview_status.setText("Sem imagem real cadastrada ou arquivo indisponível.")
-                return
-            reader = QImageReader(str(path))
-            image = reader.read()
-            if image.isNull():
-                self.preview_status.setText("Não foi possível ler a foto cadastrada.")
-                return
-            self.preview.set_image(image)
-            size = (image.width(), image.height())
-            if draft.resolution is not None and draft.resolution != size:
-                self.preview_status.setText("Foto real salva · resolução incompatível; ROIs ocultadas.")
-                return
-            self.preview.show_rois(draft.rois, color_override="#FACC15")
-            self.preview_status.setText("Imagem real salva · amarelo: ROIs cadastradas")
-        except Exception as exc:
-            self.preview.clear_image()
-            self.preview_status.setText(f"Preview indisponível: {exc}")
+    def _filter(self, text):
+        query = text.strip().casefold()
+        self.selector.blockSignals(True)
+        visible = []
+        for index in range(self.selector.count()):
+            item = self.selector.item(index)
+            match = query in item.text().casefold()
+            item.setHidden(not match)
+            if match:
+                visible.append(item)
+        if not self._selected_name():
+            if visible:
+                self.selector.setCurrentItem(visible[0])
+            else:
+                self.selector.setCurrentRow(-1)
+        self.selector.blockSignals(False)
+        self.count.setText(f"PROJETOS · {len(visible)}/{self.selector.count()}")
+        self._selection_changed()
 
-    def _load(self, name):
-        self.current = None
-        self.refs.clear()
-        self.preview.clear_image()
-        self.preview_status.setText("Selecione um projeto.")
-        self.confirm.setEnabled(False)
-        if not name:
-            self.info.setText("Nenhum projeto LED cadastrado. Desenhe ROIs e use Salvar como novo projeto.")
+    def _queue_hover(self, item):
+        name = item.text()
+        if item.isHidden():
             return
+        if name == self._hover_name and self._hover_timer.isActive():
+            return
+        self._hover_name = name
+        self._hover_timer.start()
+
+    def _show_hover(self):
+        if self._hover_name:
+            self._display(self._hover_name)
+
+    def _restore_selected(self):
+        self._hover_timer.stop()
+        self._hover_name = None
+        self._display(self._selected_name())
+
+    def hideEvent(self, event):  # noqa: N802
+        self._hover_timer.stop()
+        self._hover_name = None
+        super().hideEvent(event)
+
+    def _selection_changed(self, *_):
+        self._hover_timer.stop()
+        self._hover_name = None
+        self.current = self._display(self._selected_name(), force=True)
+        self._sync_actions()
+
+    def _get_preview(self, name):
+        # Load lazily, cache only a few real images. Hover never writes config.
+        if name in self._cache:
+            self._cache.move_to_end(name)
+            return self._cache[name]
+        draft = self.session.read_project(name)
+        path = localizar_arquivo_preview_projeto_led(self.session.repository, draft.name)
+        image = QImageReader(str(path)).read() if path is not None else None
+        result = draft, image
+        self._cache[name] = result
+        while len(self._cache) > self.CACHE_LIMIT:
+            self._cache.popitem(last=False)
+        return result
+
+    def _display(self, name, *, force=False):
+        if not force and name == self._preview_name:
+            return self._cache[name][0] if name in self._cache else None
+        self._preview_name = name
+        self.preview.clear_image()
+        self.refs.clear()
+        self.refs.setToolTip("")
+        selected = self._selected_name()
+        if not name:
+            self.preview_title.setText("PREVIEW DO PROJETO")
+            self.info.setText("Nenhum projeto correspondente. Use Novo projeto para criar um.")
+            self.preview_status.setText("Sem imagem.")
+            return None
+        self.preview_title.setText(f"{name} · " + ("SELECIONADO" if name == selected else f"PRÉVIA · selecionado: {selected or '—'}"))
         try:
-            draft = self.session.read_project(name)
+            draft, image = self._get_preview(name)
             size = draft.resolution
-            self.info.setText(
-                f"{draft.name} · {len(draft.rois)} ROIs · resolução mestre: "
-                + (f"{size[0]} × {size[1]}" if size else "não cadastrada")
-                + "\nO projeto salvo não será modificado."
-            )
+            self.info.setText(f"{len(draft.rois)} ROIs · Resolução mestre: " +
+                              (f"{size[0]} × {size[1]}" if size else "não cadastrada"))
+            summary, details = [], []
             for kind, title in (("on", "ACESO"), ("off", "APAGADO"), ("low_light", "POUCA LUZ")):
                 entries = draft.references.get(kind, [])
-                self.refs.addItem(f"{title}: {len(entries)} referência(s)")
+                summary.append(f"{title}: {len(entries)}")
                 for entry in entries:
                     sample = entry["sample"]
-                    scope = "global" if entry["scope"] == "global" else "projeto"
-                    self.refs.addItem(f"    {scope} · {sample.get('image_path') or 'features cadastradas'}")
-            self.current = draft
-            self.confirm.setEnabled(True)
-            self._load_preview(draft)
+                    details.append(f"{title} · {entry['scope']} · {sample.get('image_path') or 'features cadastradas'}")
+            self.refs.setText("Referências · " + " | ".join(summary))
+            self.refs.setToolTip("\n".join(details))
+            if image is None:
+                self.preview_status.setText("Sem imagem real cadastrada ou arquivo indisponível.")
+            elif image.isNull():
+                self.preview_status.setText("Não foi possível ler a foto cadastrada.")
+            else:
+                self.preview.set_image(image)
+                if size is not None and size != (image.width(), image.height()):
+                    self.preview_status.setText("Foto real salva · resolução incompatível; ROIs ocultadas.")
+                else:
+                    self.preview.show_rois(draft.rois, color_override="#FACC15")
+                    self.preview_status.setText("Imagem real salva · amarelo: ROIs cadastradas")
+            return draft
         except Exception as exc:
             self.info.setText(str(exc))
             self.preview_status.setText("Projeto indisponível.")
+            return None
 
     def _choose(self):
-        if self.current is not None:
-            self.chosen.emit(self.current)
+        name = self._selected_name()
+        if not name:
+            return
+        try:
+            # Re-read on confirmation rather than promoting a hover cache.
+            draft = self.session.read_project(name)
+        except Exception as exc:
+            self.save_status.setText(str(exc))
+            return
+        self.chosen.emit(draft)
 
 
 class RoiCanvas(QGraphicsView):

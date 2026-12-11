@@ -44,16 +44,60 @@ class QtProjectPreviewTests(unittest.TestCase):
         page = ProjectPage(self.session)
         self.addCleanup(page.close)
         page.refresh()
-        page.selector.setCurrentText("COM_FOTO")
+        page.select_project("COM_FOTO")
         self.assertIsNotNone(page.preview._image)
         self.assertEqual(2, len(page.preview._overlays))
         self.assertEqual("#facc15", page.preview._overlays[0].pen().color().name())
         self.assertTrue(page.confirm.isEnabled())
-        page.selector.setCurrentText("SEM_FOTO")
+        page.select_project("SEM_FOTO")
         self.assertIsNone(page.preview._image)
         self.assertEqual([], page.preview._overlays)
         self.assertTrue(page.confirm.isEnabled())
         self.assertEqual(original, self.repo.config_file.read_bytes())
+
+    def test_hover_preview_does_not_select_or_write_project(self):
+        from src.ui.qt.engineering_pages import ProjectPage
+        original = self.repo.config_file.read_bytes()
+        page = ProjectPage(self.session)
+        self.addCleanup(page.close)
+        page.refresh()
+        page.select_project("SEM_FOTO")
+        selected = page.current
+        from PySide6.QtCore import Qt
+        item = page.selector.findItems("COM_FOTO", Qt.MatchFlag.MatchExactly)[0]
+        page._queue_hover(item)
+        page._hover_timer.stop()
+        page._show_hover()
+        self.assertIsNotNone(page.preview._image)
+        self.assertEqual("SEM_FOTO", page._selected_name())
+        self.assertIs(selected, page.current)
+        self.assertIn("PRÉVIA", page.preview_title.text())
+        chosen = []
+        page.chosen.connect(chosen.append)
+        page._choose()
+        self.assertEqual("SEM_FOTO", chosen[0].name)
+        page._restore_selected()
+        self.assertIsNone(page.preview._image)
+        self.assertEqual(original, self.repo.config_file.read_bytes())
+        self.assertEqual("SEM_FOTO", self.session.draft.name)
+
+    def test_search_and_new_empty_project(self):
+        from unittest.mock import patch
+        from src.ui.qt.engineering_pages import ProjectPage
+        page = ProjectPage(self.session)
+        self.addCleanup(page.close)
+        page.refresh()
+        page.search.setText("com_")
+        self.assertEqual("COM_FOTO", page._selected_name())
+        self.assertEqual("PROJETOS · 1/2", page.count.text())
+        page.search.setText("sem correspondência")
+        self.assertFalse(page.confirm.isEnabled())
+        with patch("src.ui.qt.engineering_pages.QInputDialog.getText", return_value=("Novo vazio", True)):
+            page._new_project()
+        self.assertEqual("NOVO VAZIO", page._selected_name())
+        self.assertEqual([], page.current.rois)
+        self.assertIsNone(page.current.resolution)
+        self.assertEqual("SEM_FOTO", self.session.draft.name)
 
     def test_relocated_windows_path_and_missing_file(self):
         from src.platform.led_project_preview_store import definir_preview_projeto_led
@@ -63,11 +107,11 @@ class QtProjectPreviewTests(unittest.TestCase):
         page = ProjectPage(self.session)
         self.addCleanup(page.close)
         page.refresh()
-        page.selector.setCurrentText("COM_FOTO")
+        page.select_project("COM_FOTO")
         self.assertIsNotNone(page.preview._image)
         self.photo.unlink()
         page.refresh()
-        page.selector.setCurrentText("COM_FOTO")
+        page.select_project("COM_FOTO")
         self.assertIsNone(page.preview._image)
         self.assertTrue(page.confirm.isEnabled())
 
@@ -79,7 +123,7 @@ class QtProjectPreviewTests(unittest.TestCase):
         page = ProjectPage(self.session)
         self.addCleanup(page.close)
         page.refresh()
-        page.selector.setCurrentText("COM_FOTO")
+        page.select_project("COM_FOTO")
         self.assertIsNotNone(page.preview._image)
         self.assertEqual([], page.preview._overlays)
         self.assertIn("incompatível", page.preview_status.text())
