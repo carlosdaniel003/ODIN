@@ -631,6 +631,27 @@ no Windows apenas no teste de escape de caminho do launcher Linux;
 corrigida a expectativa multiplataforma, mantida a serialização.
 Instalação manual e novo gate ainda pendentes.
 
+### Splash até a primeira iteração F2
+
+Substitui a transição anterior: splash permanece sobre a janela oculta
+durante descoberta/handoff da câmera, estabilização e primeiro frame
+válido. A entrada F2 automática usa a mesma sessão e o mesmo worker:
+o primeiro frame válido já é submetido, e a apresentação só é liberada
+após retorno da primeira iteração ativa, com seus eventos aplicados.
+Sem projeto, libera dashboard após câmera válida. Seleção manual,
+falha de câmera/preparação ou ausência de pré-requisitos libera a
+interface correspondente sem indicar 100%. Limite de segurança de
+45 s por fase assíncrona revela os controles existentes sem cancelar
+driver bloqueado nem abrir outra captura. Usa sinais existentes e
+sinais explícitos de readiness; reaproveita o timer decorativo,
+desconectado ao concluir. Sem polling adicional de câmera, nova
+thread, sleep, alterações de calibração, classificação ou ciclo.
+A primeira iteração é normal e pode registrar um resultado se a placa
+já estiver energizada; o resultado é exibido quando a janela abrir.
+CI anterior Linux aprovada, Windows falhou na assertiva de permissão
+POSIX do teste de atalho Linux; corrigida somente a checagem dependente
+de plataforma. Novo gate e validação física pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

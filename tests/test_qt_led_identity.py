@@ -80,7 +80,9 @@ class DesktopIdentityTests(unittest.TestCase):
             self.assertIn("Name=ODIN - LED",content)
             self.assertIn("Terminal=false",content)
             self.assertTrue((root/"data"/"desktop"/"odin_led.png").is_file())
-            self.assertTrue(desktop.stat().st_mode & 0o100)
+            # Windows stat does not expose POSIX executable permission bits.
+            if os.name == "posix":
+                self.assertTrue(desktop.stat().st_mode & 0o100)
 
 
     def test_linux_entry_posix_paths_and_percent_literal(self):

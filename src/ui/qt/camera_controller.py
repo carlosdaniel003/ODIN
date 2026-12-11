@@ -59,6 +59,7 @@ class CameraController(QObject):
     candidate_found = Signal(int, str, object)
     preview_changed = Signal(int, QImage)
     snapshot_changed = Signal(object)
+    selection_required = Signal()
 
     def __init__(self, pool, parent=None, *, search=executar_busca_camera_em_background,
                  factory=create_camera, settle=None):
@@ -329,9 +330,15 @@ class CameraController(QObject):
                     if index is not None:
                         self.choose(index)
                         return
-                self._status("Selecione a câmera pelo preview." if values[0] else "Nenhuma câmera encontrada. Volte e tente novamente.")
+                    self._status("Selecione a câmera pelo preview." if values[0] else "Nenhuma câmera encontrada. Volte e tente novamente.")
+                    self.selection_required.emit()
+                else:
+                    self._status("Selecione a câmera pelo preview." if values[0] else "Nenhuma câmera encontrada. Volte e tente novamente.")
             elif kind == "error":
                 self._status(f"Falha na busca: {values[0]}")
+                if self._automatic:
+                    self._automatic = False
+                    self.selection_required.emit()
         with self._lock:
             previews = dict(self._previews)
         for index, data in previews.items():

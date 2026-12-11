@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from time import monotonic
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
@@ -16,8 +17,11 @@ from src.ui.qt.odin_identity import application_icon, configure_windows_identity
 
 DESIGN_WIDTH = 800
 DESIGN_HEIGHT = 450
-STAGES = (("Interface", 0, 35), ("Projeto e F2", 35, 65),
-          ("Histórico", 65, 90), ("Abertura", 90, 100))
+STAGES = (("Interface", 0, 30), ("Projeto e turno", 30, 60),
+          ("Câmera", 60, 90), ("Produção F2", 90, 100))
+# Escape hatch for an unresponsive driver or preparation: reveal the
+# existing controls, never open a second camera or assert readiness.
+STARTUP_PHASE_TIMEOUT_S = 45.0
 ACCENT = "#FF5A48"
 WHITE = "#FFF8F6"
 MUTED = "#D7B5B0"
@@ -244,9 +248,12 @@ class StartupSequence(QObject):
         self.window = None
         self.started = False
         self.finished = False
+        self._phase = "initial"
+        self._deadline = None
+        self._connections = []
         self.timer = QTimer(self)
         self.timer.setInterval(50)
-        self.timer.timeout.connect(self.splash.animate_radar)
+        self.timer.timeout.connect(self._tick)
         self.app.aboutToQuit.connect(self._dispose)
 
     def start(self):
@@ -269,6 +276,19 @@ class StartupSequence(QObject):
         self.finished = True
         self.timer.stop()
         self.splash.hide()
+        self._deadline = None
+        for signal, slot in self._connections:
+            signal.disconnect(slot)
+        self._connections.clear()
+
+    def _listen(self, signal, slot):
+        signal.connect(slot)
+        self._connections.append((signal, slot))
+
+    def _tick(self):
+        self.splash.animate_radar()
+        if self._deadline is not None and monotonic() >= self._deadline:
+            self._show_window(False)
 
     def _fatal(self, exc):
         self._dispose()
@@ -281,7 +301,7 @@ class StartupSequence(QObject):
             return
         try:
             self.window = self.window_factory()
-            self._schedule(35, "VERIFICANDO PROJETO E AUTOMAÇÕES F2",
+            self._schedule(30, "VERIFICANDO PROJETO E AUTOMAÇÕES F2",
                            self._prepare_project)
         except Exception as exc:
             self._fatal(exc)
@@ -291,7 +311,7 @@ class StartupSequence(QObject):
             return
         try:
             self.window.prepare_startup()
-            self._schedule(65, "CARREGANDO HISTÓRICO DO TURNO",
+            self._schedule(48, "CARREGANDO HISTÓRICO DO TURNO",
                            self._restore_history)
         except Exception as exc:
             self._fatal(exc)
@@ -301,19 +321,73 @@ class StartupSequence(QObject):
             return
         try:
             self.window._load_production_history()
-            self._schedule(90, "ABRINDO INTERFACE", self._show_window)
+            self._schedule(60, "PROCURANDO CÂMERA", self._start_camera)
         except Exception as exc:
             self._fatal(exc)
 
-    def _show_window(self):
+    def _start_camera(self):
         if self.finished:
             return
         try:
-            self.splash.set_progress(100, "INTERFACE PRONTA")
-            self.splash.repaint()
+            self._phase = "camera"
+            self._deadline = monotonic() + STARTUP_PHASE_TIMEOUT_S
+            camera = self.window.camera
+            self._listen(camera.state_changed, self._camera_state)
+            self._listen(camera.status_changed, self._camera_status)
+            self._listen(camera.selection_required, self._manual_selection)
+            self._listen(self.window.startup_frame_ready, self._frame_ready)
+            self._listen(self.window.startup_f2_prepared, self._f2_prepared)
+            self.window.start_preferred_camera()
+            if camera.state == "idle" and not self.finished:
+                self._show_window(False)
+        except Exception as exc:
+            self._fatal(exc)
+
+    def _camera_state(self, state):
+        if self.finished:
+            return
+        if state in ("idle", "canceling", "stopping", "stop_error"):
+            self._show_window(False)
+        elif self._phase == "camera":
+            if state == "handoff":
+                self.splash.set_progress(74, "CONECTANDO CÂMERA")
+            elif state == "live":
+                self.splash.set_progress(85, "AGUARDANDO PRIMEIRO FRAME VÁLIDO")
+
+    def _camera_status(self, message):
+        if not self.finished and self._phase == "camera":
+            # Display genuine discovery/driver messages, without estimating
+            # progress from time or restarting capture.
+            self.splash.set_progress(self.splash.progress, message.upper())
+
+    def _manual_selection(self):
+        self._show_window(False)
+
+    def _frame_ready(self, phase):
+        if self.finished or self._phase != "camera":
+            return
+        if phase == "f2_preparing":
+            self._phase = "f2"
+            self._deadline = monotonic() + STARTUP_PHASE_TIMEOUT_S
+            self.splash.set_progress(90, "PREPARANDO MOTOR DE INSPEÇÃO F2")
+        elif phase == "f2_error":
+            self._show_window(False)
+        else:
+            self._show_window(True, "CÂMERA PRONTA · PARAMETRIZAÇÃO")
+
+    def _f2_prepared(self, ready):
+        if not self.finished and self._phase == "f2":
+            self._show_window(ready, "PRODUÇÃO F2 PRONTA")
+
+    def _show_window(self, ready, message="INTERFACE PRONTA"):
+        if self.finished:
+            return
+        try:
+            if ready:
+                self.splash.set_progress(100, message)
+                self.splash.repaint()
             self.window.showFullScreen()
             self._dispose()
-            QTimer.singleShot(0, self.window.start_preferred_camera)
         except Exception as exc:
             self._fatal(exc)
 

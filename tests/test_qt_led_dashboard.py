@@ -185,6 +185,34 @@ class DashboardParityTests(unittest.TestCase):
             start.assert_called_once()
             self.assertIs(window.dashboard, window.pages.currentWidget())
 
+    def test_startup_submits_first_valid_frame_and_waits_for_f2_completion(self):
+        import numpy as np
+        from src.ui.qt.engineering import ProjectDraft
+        window = self.make_window()
+        window.engineering.draft = ProjectDraft("TESTE", (120,80), [], {})
+        window._startup_f2_pending = True
+        window.camera.state = "live"
+        phases, completed = [], []
+        window.startup_frame_ready.connect(phases.append)
+        window.startup_f2_prepared.connect(completed.append)
+        snap = SimpleNamespace(estado="conectada", mensagem="ok",
+                               frame=np.zeros((80,120,3), dtype=np.uint8),
+                               resolucao=(120,80), fps_real=None, formato_real=None, frame_id=1)
+        def create_session():
+            window._f2_session = object()
+        with patch.object(window,"start_f2_validation",side_effect=create_session), \
+             patch.object(window,"_submit_f2_frame") as submit, \
+             patch("src.ui.qt.main_window.carregar_analise_automatica_f2", return_value=True):
+            window._camera_snapshot(snap)
+            submit.assert_called_once_with(snap)
+            self.assertEqual(["f2_preparing"], phases)
+            self.assertEqual([],completed)
+            window._f2_frame_completed(([],True))
+            self.assertEqual([True],completed)
+            window._f2_frame_completed(([],True))
+            self.assertEqual([True],completed)
+        window._f2_session = None
+
     def test_startup_without_project_or_cancel_does_not_enter_f2(self):
         import numpy as np
         from src.ui.qt.engineering import ProjectDraft

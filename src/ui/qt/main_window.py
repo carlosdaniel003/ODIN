@@ -244,6 +244,9 @@ class _AnalyzeImage(QRunnable):
 
 
 class MainWindow(QMainWindow):
+    startup_frame_ready = Signal(str)
+    startup_f2_prepared = Signal(bool)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(WINDOW_TITLE)
@@ -260,6 +263,7 @@ class MainWindow(QMainWindow):
         self._f2_last_frame_id = None
         self._f2_leave_requested = False
         self._startup_f2_pending = False
+        self._startup_f2_preparing = False
         self._toolbar_columns = 0
         self.camera = CameraController(self._pool, self)
         self._camera_cards = {}
@@ -634,6 +638,13 @@ class MainWindow(QMainWindow):
             return
         self._startup_f2_pending = False
         self.open_f2()
+        self._startup_f2_preparing = self._f2_session is not None
+        return "f2_preparing" if self._startup_f2_preparing else "f2_error"
+
+    def _complete_startup_f2(self, ready):
+        if self._startup_f2_preparing:
+            self._startup_f2_preparing = False
+            self.startup_f2_prepared.emit(bool(ready))
 
     def start_preferred_camera(self):
         if self.camera.state == "idle" and self._job is None:
@@ -800,6 +811,7 @@ class MainWindow(QMainWindow):
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self.f2_page.set_validation_active(False)
+        self._complete_startup_f2(False)
         if self._f2_leave_requested:
             self._f2_leave_requested = False
             self.f2_page.leave()
@@ -839,6 +851,8 @@ class MainWindow(QMainWindow):
                 getattr(self.f2_page, name)(*args, **kwargs)
         if self._f2_stop_requested or not active:
             self._finish_f2_validation()
+        else:
+            self._complete_startup_f2(True)
 
     @Slot(str)
     def _f2_frame_failed(self, message):
@@ -1234,12 +1248,19 @@ class MainWindow(QMainWindow):
                         self.settings_page.refresh_board_gallery()
                 except Exception as exc:
                     self.log.appendPlainText(str(exc))
-            self._startup_f2_on_frame()
+            startup_phase = self._startup_f2_on_frame()
             if self.pages.currentWidget() is self.dashboard:
                 self._render_main()
                 self._request_technical_views()
             if first_frame:
                 self._sync_engineering_actions()
+                self.startup_frame_ready.emit(startup_phase or "dashboard")
+                if self._startup_f2_preparing:
+                    # Start the existing worker with the already-valid frame;
+                    # do not wait for a second capture merely for the splash.
+                    self._submit_f2_frame(snapshot)
+                elif startup_phase == "f2_error":
+                    self.f2_page.update_live_snapshot(snapshot)
         state_text = {
             "conectada": "CÂMERA AO VIVO",
             "conectando": "CÂMERA · CONECTANDO",

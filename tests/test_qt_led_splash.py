@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QObject, QRect, Qt, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -41,10 +41,26 @@ class SplashTests(unittest.TestCase):
         self.assertTrue(any(p.alpha() > 200 and p.red() > 230
                             and p.green() < 115 and p.blue() < 110 for p in pixels))
 
-    def test_startup_runs_real_stages_once_then_starts_camera(self):
+    def _start_fake(self):
         calls = []
 
+        class FakeCamera(QObject):
+            state_changed = Signal(str)
+            status_changed = Signal(str)
+            selection_required = Signal()
+
+            def __init__(self):
+                super().__init__()
+                self.state = "idle"
+
         class FakeWindow(QWidget):
+            startup_frame_ready = Signal(str)
+            startup_f2_prepared = Signal(bool)
+
+            def __init__(self):
+                super().__init__()
+                self.camera = FakeCamera()
+
             def prepare_startup(self):
                 calls.append("project")
 
@@ -53,6 +69,8 @@ class SplashTests(unittest.TestCase):
 
             def start_preferred_camera(self):
                 calls.append("camera")
+                self.camera.state = "discovering"
+                self.camera.state_changed.emit("discovering")
 
         def factory():
             self.assertTrue(startup.splash.isVisible())
@@ -61,25 +79,70 @@ class SplashTests(unittest.TestCase):
             return FakeWindow()
 
         startup = StartupSequence(self.app, factory)
-        try:
-            startup.start()
-            startup.start()
-            self.assertTrue(startup.splash.isVisible())
-            self.assertEqual([], calls)
-            for _ in range(100):
-                QTest.qWait(10)
-                if "camera" in calls:
-                    break
-            self.assertEqual(["interface", "project", "history", "camera"], calls)
-            self.assertEqual(100, startup.splash.progress)
-            self.assertFalse(startup.splash.isVisible())
-            self.assertFalse(startup.timer.isActive())
-            self.assertTrue(startup.window.isFullScreen())
-        finally:
+
+        def cleanup():
             startup._dispose()
             if startup.window is not None:
                 startup.window.close()
             startup.deleteLater()
+
+        self.addCleanup(cleanup)
+        startup.start()
+        startup.start()
+        self.assertEqual([], calls)
+        for _ in range(100):
+            QTest.qWait(10)
+            if "camera" in calls:
+                break
+        self.assertEqual(["interface", "project", "history", "camera"], calls)
+        self.assertTrue(startup.splash.isVisible())
+        self.assertFalse(startup.window.isVisible())
+        return startup
+
+    def test_startup_waits_for_real_frame_and_f2_worker(self):
+        startup = self._start_fake()
+        camera = startup.window.camera
+        camera.state_changed.emit("handoff")
+        camera.state_changed.emit("live")
+        camera.status_changed.emit("Estabilizando câmera")
+        self.assertEqual(85, startup.splash.progress)
+        self.assertTrue(startup.splash.isVisible())
+        self.assertFalse(startup.window.isVisible())
+        startup.window.startup_frame_ready.emit("f2_preparing")
+        self.assertEqual(90, startup.splash.progress)
+        self.assertTrue(startup.splash.isVisible())
+        self.assertFalse(startup.window.isVisible())
+        startup.window.startup_f2_prepared.emit(True)
+        self.assertEqual(100, startup.splash.progress)
+        self.assertFalse(startup.splash.isVisible())
+        self.assertFalse(startup.timer.isActive())
+        self.assertTrue(startup.window.isFullScreen())
+
+    def test_startup_no_project_shows_dashboard_after_camera(self):
+        startup = self._start_fake()
+        startup.window.startup_frame_ready.emit("dashboard")
+        self.assertTrue(startup.finished)
+        self.assertEqual(100, startup.splash.progress)
+        self.assertTrue(startup.window.isFullScreen())
+
+    def test_manual_camera_or_preparation_error_reveals_controls(self):
+        for reason in ("selection", "f2_error", "worker_error", "timeout"):
+            with self.subTest(reason=reason):
+                startup = self._start_fake()
+                if reason == "selection":
+                    startup.window.camera.selection_required.emit()
+                elif reason == "f2_error":
+                    startup.window.startup_frame_ready.emit("f2_error")
+                elif reason == "worker_error":
+                    startup.window.startup_frame_ready.emit("f2_preparing")
+                    startup.window.startup_f2_prepared.emit(False)
+                else:
+                    startup._deadline = 0
+                    startup._tick()
+                self.assertTrue(startup.finished)
+                self.assertLess(startup.splash.progress,100)
+                self.assertTrue(startup.window.isFullScreen())
+                self.assertFalse(startup.timer.isActive())
 
     def test_failure_stops_splash_without_constructing_camera(self):
         def fail():
