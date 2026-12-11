@@ -1,4 +1,8 @@
 """Tema ODIN - LED: identidade rubra sobre superfícies escuras no PySide6."""
+from pathlib import Path
+
+_ASSETS = Path(__file__).resolve().with_name("assets").as_posix()
+
 BRAND_NAME = "ODIN - LED"
 BRAND_SUBTITLE = "OBSERVADOR DIGITAL INTELIGENTE"
 WINDOW_TITLE = f"{BRAND_NAME} {BRAND_SUBTITLE}"
@@ -126,22 +130,45 @@ QComboBox QAbstractItemView {
     selection-background-color: #8D201C;
     border: 1px solid #A24438;
 }
-QCheckBox { color: #EFD6D3; spacing: 6px; }
-QCheckBox::indicator { width: 13px; height: 13px; }
+QCheckBox { color: #EFD6D3; spacing: 8px; }
+QCheckBox::indicator {
+    width: 16px; height: 16px; border: 1px solid #AD3227;
+    border-radius: 4px; background: #130708;
+}
+QCheckBox::indicator:unchecked:hover { border-color: #FF8D75; background: #321012; }
+QCheckBox::indicator:checked {
+    background: #BE3024; border-color: #FF5A48;
+    image: url("@ASSETS@/check.svg");
+}
+QCheckBox::indicator:checked:hover { background: #D33527; border-color: #FFB5A4; }
+QCheckBox::indicator:indeterminate {
+    background: #BE3024; border-color: #FF5A48;
+    image: url("@ASSETS@/check_mixed.svg");
+}
+QCheckBox:disabled { color: #A78A87; }
+QCheckBox::indicator:disabled { background: #241617; border-color: #53302E; }
+QCheckBox::indicator:checked:disabled, QCheckBox::indicator:indeterminate:disabled {
+    background: #53302E; border-color: #95726D;
+}
+QLineEdit#shiftTimeField {
+    background: #160809; color: #FFF4F2; border: 1px solid #94382F;
+    border-radius: 5px; padding: 5px; font-weight: 700;
+}
+QLineEdit#shiftTimeField:focus { border-color: #FF8D75; }
 QFrame#settingsCard {
     background: #210B0D; border: 1px solid #73302A; border-radius: 7px;
 }
 QLabel#cameraSliderValue { color: #FFB5A4; font-weight: 700; }
-QSlider#cameraSlider::groove:horizontal {
+QSlider#settingsSlider::groove:horizontal {
     height: 7px; border-radius: 3px; background: #53302E;
 }
-QSlider#cameraSlider::sub-page:horizontal { background: #D33527; border-radius: 3px; }
-QSlider#cameraSlider::handle:horizontal {
+QSlider#settingsSlider::sub-page:horizontal { background: #D33527; border-radius: 3px; }
+QSlider#settingsSlider::handle:horizontal {
     background: #FF5A48; border: 1px solid #FFB5A4;
     width: 17px; margin: -6px 0; border-radius: 8px;
 }
-QSlider#cameraSlider::handle:horizontal:disabled { background: #95726D; border-color: #53302E; }
-QSlider#cameraSlider::sub-page:horizontal:disabled { background: #73302A; }
+QSlider#settingsSlider::handle:horizontal:disabled { background: #95726D; border-color: #53302E; }
+QSlider#settingsSlider::sub-page:horizontal:disabled { background: #73302A; }
 QLabel#image, QLabel#fullscreenImage {
     background: #090506; border: 1px solid #73302A;
     border-top-color: #3E1A1A; border-radius: 5px; color: #C4A7A4;
@@ -155,7 +182,7 @@ QHeaderView::section { background: #411316; color: #F3D6D1; border: 0; padding: 
 QScrollBar:vertical { background: #130708; width: 10px; }
 QScrollBar::handle:vertical { background: #8D332C; min-height: 20px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-"""
+""".replace("@ASSETS@", _ASSETS)
 
 
 def f2_result_panel_style(verdict: str) -> str:

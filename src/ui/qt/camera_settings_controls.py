@@ -22,7 +22,7 @@ class CameraSlider(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setObjectName("cameraSlider")
+        self.slider.setObjectName("settingsSlider")
         self.slider.setRange(round(low*self.scale), round(high*self.scale))
         self.slider.setSingleStep(self.scale)
         self.slider.setPageStep(max(self.scale, (self.slider.maximum()-self.slider.minimum())//20))

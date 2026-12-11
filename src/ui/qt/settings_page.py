@@ -6,7 +6,7 @@ from PySide6.QtCore import Signal, QSize, Qt, QTime
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QFileDialog, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget, QTimeEdit, QSizePolicy,
+    QFileDialog, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget, QSizePolicy,
 )
 from config import (
     CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX,
@@ -19,6 +19,7 @@ from src.infra.image_io import carregar_imagem_opencv
 from src.ui.qt.reference_gallery import ReferenceCard
 from src.ui.qt.camera_settings_controls import CameraSlider, AUTO_STATUS, verify_camera_updates, driver_description
 from src.ui.qt.f2_calibration import F2Calibration
+from src.ui.qt.shift_time_editor import ShiftTimeEditor
 from src.platform.f2_board_presence_references import F2_BOARD_REF_SLOTS
 from src.platform.f2_tracking_orientation_references import F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada
 from src.platform.reference_project_store import MAX_REFERENCIAS_POR_ESTADO
@@ -345,15 +346,12 @@ class SettingsPage(QWidget):
         note.setObjectName("hint")
         storage.addWidget(note)
         shifts = self._settings_card(right, "TURNOS · HORÁRIO LOCAL",
-                                    "Contadores zeram no início de cada turno.")
+                                    "Arraste a barra ou digite HH:mm. Os contadores zeram no início de cada turno.")
         self.shift_times = []
-        shift_form = QFormLayout()
         for index in range(1, 4):
-            editor = QTimeEdit()
-            editor.setDisplayFormat("HH:mm")
-            shift_form.addRow(f"{index}º turno", editor)
+            editor = ShiftTimeEditor(f"{index}º turno")
+            shifts.addWidget(editor)
             self.shift_times.append(editor)
-        shifts.addLayout(shift_form)
         note = QLabel("Cada turno termina no início do próximo. Confira o horário do terceiro turno.")
         note.setWordWrap(True)
         note.setObjectName("hint")
@@ -367,14 +365,15 @@ class SettingsPage(QWidget):
         layout.addWidget(self.save_production)
 
     def _save_production(self):
-        if QMessageBox.question(self, "Preferências F2", "Salvar para a próxima abertura da operação?") != QMessageBox.StandardButton.Yes:
-            return
         try:
+            shift_starts = [editor.time().toString("HH:mm") for editor in self.shift_times]
+            if QMessageBox.question(self, "Preferências F2", "Salvar para a próxima abertura da operação?") != QMessageBox.StandardButton.Yes:
+                return
             self.session.save_production_settings(
                 automatic=self.automatic.isChecked(),
                 tracking=self.tracking.isChecked(),
                 save_results=self.save_results.isChecked(),
-                shift_starts=[editor.time().toString("HH:mm") for editor in self.shift_times],
+                shift_starts=shift_starts,
             )
             self.changed.emit()
             self.status.setText("Preferências F2 salvas. A validação Qt continua segregada.")

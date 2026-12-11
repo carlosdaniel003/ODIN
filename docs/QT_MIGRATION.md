@@ -674,6 +674,20 @@ novo timer/worker, dependência ou mudança no motor F2/F3.
 CI Qt anterior aprovada em ambos sistemas (48832384350). Testes de
 slider, readback falso, bloqueio de gravação e restauração adicionados.
 
+### Turnos por slider e caixas de seleção rubras
+
+Cada início de turno usa ShiftTimeEditor (0–1439 minutos, passo de
+um minuto, teclado e digitação HH:mm sincronizados). Campo inválido
+bloqueia gravação antes da confirmação. O repositório e a validação
+da ordem dos turnos permanecem canônicos; nenhuma gravação durante
+o arraste ou digitação. Estilo comum settingsSlider para câmera e
+turnos; caixas de seleção Qt usam indicadores rubros com marca
+vetorial clara, estados desmarcado, marcado, parcial e desabilitado.
+SVGs locais, sem fonte ou dependência adicional; não afeta Tk/F3,
+ciclo, calibração ou cores semânticas do painel de inspeção.
+CI anterior Qt aprovada Windows/Linux (48834141383); novos testes
+de digitação, precisão, persistência e renderização pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

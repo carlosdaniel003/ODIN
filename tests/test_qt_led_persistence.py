@@ -265,6 +265,33 @@ class QtPersistenceTests(unittest.TestCase):
                               side_effect=AssertionError("unnecessary write")):
                 restarted.enable_startup_automation()
 
+    def test_shift_slider_and_manual_input_preserve_schedule_and_other_settings(self):
+        from src.ui.qt.settings_page import SettingsPage
+        from PySide6.QtWidgets import QMessageBox
+        page = SettingsPage(self.session)
+        self.addCleanup(page.close)
+        page.start(None, None, True)
+        first, second, third = page.shift_times
+        self.assertEqual(405, first.slider.value())
+        second.slider.setValue(16*60+40)
+        self.assertEqual("16:40",second.field.text())
+        third.field.setText("23:47")
+        self.assertEqual(23*60+47,third.slider.value())
+        before = self.repo.config_file.read_bytes()
+        self.assertEqual(before,self.repo.config_file.read_bytes())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question:
+            third.field.setText("23:")
+            page._save_production()
+            question.assert_not_called()
+            self.assertIn("HH:mm",page.status.text())
+            self.assertEqual(before,self.repo.config_file.read_bytes())
+            third.field.setText("23:47")
+            page._save_production()
+        self.assertEqual(("06:45","16:40","23:47"),self.session.shift_starts())
+        page.start(None,None,True)
+        self.assertEqual("23:47",third.field.text())
+        self.assertEqual(23*60+47,third.slider.value())
+
     def test_shift_schedule_is_persisted_and_validated(self):
         self.session.save_production_settings(automatic=True, tracking=False, save_results=True,
                                               shift_starts=("06:45","16:33","23:45"))
