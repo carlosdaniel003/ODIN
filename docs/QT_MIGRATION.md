@@ -338,7 +338,9 @@ e a validação de limites já existentes. ESC restaura o início do gesto.
 Círculos não exibem alça: sua rotação não altera a geometria. A alça
 não aparece nos outros modos nem nos canvases de produção/calibração.
 Alterações continuam no rascunho até Aplicar à sessão e salvar projeto.
-Testes de interação Qt e reteste visual pendentes.
+CI inicial detectou deslocamento de 1 px ao clicar sem arrastar: início
+truncava coordenadas, término arredondava. Ambos passam a arredondar de
+forma consistente, mantendo a assertiva de centro exato. Reteste pendente.
 
 ### Encerramento responsivo da câmera Qt
 

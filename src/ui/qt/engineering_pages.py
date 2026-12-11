@@ -552,7 +552,7 @@ class RoiCanvas(QGraphicsView):
                 self.setFocus(Qt.FocusReason.MouseFocusReason)
                 if self.drag_enabled:
                     self._dragging = True
-                    self.drag_started.emit(int(point.x()), int(point.y()))
+                    self.drag_started.emit(round(point.x()), round(point.y()))
                 else:
                     self.image_clicked.emit(int(point.x()), int(point.y()))
                 event.accept()
