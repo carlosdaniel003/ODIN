@@ -695,7 +695,7 @@ class RoiPage(QWidget):
     applied = Signal(object, object)
     back = Signal()
 
-    def __init__(self):
+    def __init__(self, *, heading="SELECIONAR LEDs · RASCUNHO DE SESSÃO", apply_text="Aplicar à sessão"):
         super().__init__()
         self.rois = []
         self.resolution = None
@@ -706,7 +706,7 @@ class RoiPage(QWidget):
         self._segment_candidate = None
         self._last_loupe = None
         layout = QVBoxLayout(self)
-        page_heading(layout, "SELECIONAR LEDs · RASCUNHO DE SESSÃO", self.back.emit)
+        page_heading(layout, heading, self.back.emit)
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
         self.canvas.image_clicked.connect(self._click)
@@ -723,6 +723,7 @@ class RoiPage(QWidget):
         panel = QFrame()
         panel.setObjectName("toolbarCard")
         controls = QVBoxLayout(panel)
+        self.tool_panel = controls
         self.mode = RoiModeBar()
         self.mode.currentIndexChanged.connect(self._mode_changed)
         controls.addWidget(self.mode)
@@ -758,10 +759,10 @@ class RoiPage(QWidget):
         remove = QPushButton("Remover ROI selecionada")
         remove.clicked.connect(self._remove)
         controls.addWidget(remove)
-        apply = QPushButton("Aplicar à sessão")
-        apply.setObjectName("primaryAction")
-        apply.clicked.connect(self._apply)
-        controls.addWidget(apply)
+        self.apply_button = QPushButton(apply_text)
+        self.apply_button.setObjectName("primaryAction")
+        self.apply_button.clicked.connect(self._apply)
+        controls.addWidget(self.apply_button)
         self.status = QLabel("Selecionar/mover: arraste a máscara; roda: tamanho. Ctrl+roda: zoom da imagem. Ponto a ponto: clique no primeiro vértice para fechar; ESC cancela.")
         self.status.setWordWrap(True)
         controls.addWidget(self.status)
@@ -1049,7 +1050,10 @@ class RoiPage(QWidget):
         self._cancel_segment()
         self._clear_loupe()
         self.rois = [LedSelection.from_dict(roi.to_dict()) for roi in rois]
-        self.canvas.set_image(image)
+        if image is None:
+            self.canvas.clear_image()
+        else:
+            self.canvas.set_image(image)
         self.status.setText("Segmento: clique e arraste do início ao fim. Selecionar/mover: roda redimensiona. Ctrl+roda amplia a imagem. ESC cancela o desenho.")
         self._refresh()
 
@@ -1135,6 +1139,9 @@ class RoiPage(QWidget):
             self._refresh(min(index, len(self.rois) - 1))
 
     def _apply(self):
+        if self.resolution is None:
+            self.status.setText("Abra uma fotografia primeiro.")
+            return
         if self._rotation is not None:
             self.status.setText("Conclua ou cancele a rotação antes de aplicar.")
             return

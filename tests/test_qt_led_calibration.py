@@ -140,13 +140,15 @@ class F2QtCalibrationTests(unittest.TestCase):
         page.calibration.connect(opened.append)
         page.board_cards["orientation_90"].action.click()
         self.assertEqual(["orientation_90"], opened)
+        requested = []
+        page.reference_requested.connect(lambda kind, index: requested.append((kind,index)))
         page.optical_cards["on", 0].action.click()
-        self.assertEqual(("on", "project", 0), page.selected_reference)
+        self.assertEqual([("on",0)], requested)
         from PySide6.QtWidgets import QMessageBox
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            page._remove()
+            page.optical_cards["on",0].remove.click()
         self.assertTrue(page.optical_cards["on", 0].image.pixmap().isNull())
-        self.assertFalse(page.remove.isEnabled())
+        self.assertTrue(page.optical_cards["on",0].remove.isHidden())
         self.cal.remove_photo("board_on")
         page.refresh_board_gallery()
         self.assertTrue(page.board_cards["board_on"].image.pixmap().isNull())
@@ -162,10 +164,13 @@ class F2QtCalibrationTests(unittest.TestCase):
         page = SettingsPage(self.session, provider, qimage_from_bgr)
         self.addCleanup(page.close)
         page.start(self.frame, qimage_from_bgr(self.frame), False)
-        page._capture_source()
-        self.assertEqual(20, int(page.frame[0, 0, 0]))
+        from src.ui.qt.reference_editor import ReferenceEditor
+        reference = ReferenceEditor(self.session, provider, qimage_from_bgr)
+        self.addCleanup(reference.close)
+        reference.open_reference("on",0)
+        self.assertEqual(20, int(reference.frame[0, 0, 0]))
         latest[0][:] = 40
-        self.assertEqual(20, int(page.frame[0, 0, 0]))
+        self.assertEqual(20, int(reference.frame[0, 0, 0]))
         editor = F2CalibrationPage(self.session, qimage_from_bgr, provider)
         self.addCleanup(editor.close)
         editor.start(self.frame, "board_on")
@@ -393,28 +398,74 @@ class F2QtCalibrationTests(unittest.TestCase):
 
     def test_configure_reference_captures_current_frame_not_previous_source(self):
         from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.reference_editor import ReferenceEditor
+        from src.ui.qt.engineering_pages import RoiPage
         from src.ui.qt.main_window import qimage_from_bgr
         import numpy as np
         latest = [np.full_like(self.frame, 17)]
         self.session.capture_reference(self.frame, self.session.draft.rois[0], "on")
         page = SettingsPage(self.session, lambda: latest[0], qimage_from_bgr)
         self.addCleanup(page.close)
+        editor = ReferenceEditor(self.session, lambda: latest[0], qimage_from_bgr)
+        self.addCleanup(editor.close)
+        page.reference_requested.connect(editor.open_reference)
         page.start(self.frame, qimage_from_bgr(self.frame), False)
         page.optical_cards["on",0].action.click()
-        self.assertEqual(17, int(page.frame[0,0,0]))
-        self.assertEqual(("on","project",0), page.selected_reference)
+        self.assertIsInstance(editor, RoiPage)
+        self.assertEqual(17, int(editor.frame[0,0,0]))
+        self.assertEqual("project", editor.entry["scope"])
         latest[0][:] = 58
-        self.assertEqual(17,int(page.frame[0,0,0]))
+        self.assertEqual(17,int(editor.frame[0,0,0]))
         page.optical_cards["off",0].action.click()
-        self.assertEqual(58,int(page.frame[0,0,0]))
-        self.assertIsNone(page.selected_reference)
+        self.assertEqual(58,int(editor.frame[0,0,0]))
+        self.assertIsNone(editor.entry)
         latest[0] = None
         page.optical_cards["on",0].action.click()
-        self.assertIsNone(page.frame)
-        self.assertFalse(page.replace.isEnabled())
-        page._load_reference_source()
-        self.assertEqual(0,int(page.frame[0,0,0]))
-        self.assertTrue(page.replace.isEnabled())
+        self.assertIsNone(editor.frame)
+        self.assertFalse(editor.apply_button.isEnabled())
+        editor.load_original()
+        self.assertEqual(0,int(editor.frame[0,0,0]))
+        self.assertTrue(editor.apply_button.isEnabled())
+        before = [roi.to_dict() for roi in self.session.draft.rois]
+        editor.scope.setChecked(True)
+        saved = []
+        editor.saved.connect(lambda: saved.append(True))
+        editor._apply()
+        self.assertEqual([True], saved)
+        self.assertEqual("global", self.session.draft.references["on"][0]["scope"])
+        self.assertEqual(before, [roi.to_dict() for roi in self.session.draft.rois])
+
+    def test_contour_delete_keys_and_closure_by_first_vertex(self):
+        from src.ui.qt.f2_calibration_page import F2CalibrationPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.cal.save_photo("board_on",self.frame)
+        page = F2CalibrationPage(self.session,qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.resize(1000,700)
+        page.show()
+        self.app.processEvents()
+        page.start(self.frame,"board_on")
+        page._draw_shape()
+        for x,y in self.outline:
+            page._click(x,y)
+        QTest.keyClick(page.canvas, Qt.Key.Key_Backspace)
+        self.assertEqual(self.outline[:3],page.points)
+        QTest.keyClick(page.canvas, Qt.Key.Key_Delete)
+        self.assertEqual(self.outline[:2],page.points)
+        for x,y in self.outline[2:]:
+            page._click(x,y)
+        page._select_move_tool()
+        self.assertFalse(page.shape_closed)
+        page._click(*self.outline[0])
+        self.assertTrue(page.shape_closed)
+        self.assertEqual(self.outline,page.points)
+        page._drag_start(*self.outline[1])
+        page._drag_end()
+        QTest.keyClick(page.canvas, Qt.Key.Key_Right)
+        self.assertEqual((91,40),page.points[1])
+        self.assertEqual(self.outline[0],page.points[0])
 
     def test_outline_tools_mouse_hit_selection_and_save(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage

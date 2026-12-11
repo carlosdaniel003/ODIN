@@ -373,6 +373,12 @@ class MainWindow(QMainWindow):
         self.settings_page.back.connect(self._back_to_dashboard)
         self.settings_page.changed.connect(self._reset_verdict)
         self.pages.addWidget(self.settings_page)
+        from src.ui.qt.reference_editor import ReferenceEditor
+        self.reference_page = ReferenceEditor(self.engineering, self._reference_camera_frame, qimage_from_bgr)
+        self.reference_page.back.connect(self._close_reference_editor)
+        self.reference_page.saved.connect(self._reference_saved)
+        self.settings_page.reference_requested.connect(self.open_reference_editor)
+        self.pages.addWidget(self.reference_page)
         self.calibration_page = F2CalibrationPage(self.engineering, qimage_from_bgr, self._reference_camera_frame)
         self.calibration_page.back.connect(self.open_settings)
         self.settings_page.calibration.connect(self.open_calibration)
@@ -479,6 +485,10 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
 
     def _escape_dashboard(self):
+        if self.pages.currentWidget() is self.reference_page:
+            if not self.reference_page.cancel_pending_drawing():
+                self._close_reference_editor()
+            return
         if self.pages.currentWidget() is self.roi_page and self.roi_page.cancel_pending_drawing():
             return
         if self.isFullScreen():
@@ -793,6 +803,23 @@ class MainWindow(QMainWindow):
             self.status.setText(str(exc))
             return
         self.pages.setCurrentWidget(self.settings_page)
+
+    def open_reference_editor(self, kind, index):
+        if self.pages.currentWidget() is not self.settings_page:
+            return
+        self.reference_page.open_reference(kind, index)
+        self.pages.setCurrentWidget(self.reference_page)
+        self.reference_page.canvas.setFocus()
+
+    def _close_reference_editor(self):
+        self.reference_page.release_source()
+        self.settings_page.refresh()
+        self.pages.setCurrentWidget(self.settings_page)
+
+    def _reference_saved(self):
+        self._reset_verdict()
+        self._close_reference_editor()
+        self.settings_page.status.setText("Referência salva.")
 
     def open_calibration(self, slot=None, *, draw=False):
         try:

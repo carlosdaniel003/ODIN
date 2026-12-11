@@ -266,7 +266,7 @@ class EngineeringSession:
             raise
         return path
 
-    def capture_reference(self, frame, roi, kind, scope="project", index=None):
+    def capture_reference(self, frame, roi, kind, scope="project", index=None, *, previous_scope=None):
         if kind not in TIPOS_REFERENCIA or scope not in ("project", "global"):
             raise ValueError("Tipo ou escopo de referência inválido.")
         if frame is None or not getattr(frame, "size", 0):
@@ -287,7 +287,12 @@ class EngineeringSession:
                   "source_image_path": str(source_path),
                   "features": extrair_features_selecao(frame, roi).to_dict(),
                   "roi": roi.to_dict()}
-        updated = salvar_amostra_referencia(cfg, name, kind, sample, scope=scope, index=index)
+        origin = previous_scope if previous_scope is not None else scope
+        if origin not in ("project", "global") or (previous_scope is not None and index is None):
+            raise ValueError("Escopo de origem inválido.")
+        updated = salvar_amostra_referencia(cfg, name, kind, sample, scope=origin, index=index)
+        if origin != scope:
+            updated = mover_escopo_referencia(updated, name, kind, origin, index)
         active = self.repository.obter_projeto_led_ativo()
         updated = sincronizar_espelho_legado(updated, active)
         path.parent.mkdir(parents=True, exist_ok=True)

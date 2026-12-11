@@ -453,6 +453,21 @@ silenciosamente pelo original antigo. Sem novo timer/worker.
 CI anterior da resolução mestre aprovada (48786710406); reteste visual
 e novos testes pendentes.
 
+### Editor compartilhado de referências e gestos do contorno
+
+Configurar referência abre página interna baseada diretamente em RoiPage,
+sem painel de recorte na galeria. Captura atual, importação e original
+salvo são fontes explícitas; a página usa as mesmas ferramentas, lupa,
+zoom, arraste, rotação e desenho do editor Selecionar LEDs. Uma única
+máscara é exigida ao salvar, sem alterar as ROIs produtivas. Tudo? permite
+mudar o escopo isoladamente ou junto à substituição em uma publicação
+atômica usando o armazenamento canônico. Voltar/ESC descarta o rascunho.
+No contorno, Backspace/Delete/Ctrl+Z removem o último ponto aberto;
+fechamento somente por clique no primeiro vértice, sem Enter ou mudança
+de ferramenta. Seleção direta e setas permanecem para o polígono fechado.
+CI anterior aprovada em Windows/Linux (48795624444); nova CI e reteste
+físico pendentes. Sem mudança de algoritmos.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

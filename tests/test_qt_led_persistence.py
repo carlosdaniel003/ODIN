@@ -131,7 +131,7 @@ class QtPersistenceTests(unittest.TestCase):
         page.start(None, None, False)
         self.assertEqual(3, page.sections.count())
         self.assertEqual(2, page.sections.currentIndex())
-        self.assertTrue(page.project_section.isAncestorOf(page.roi))
+        self.assertTrue(page.project_section.isAncestorOf(page.optical_cards["on",0]))
         self.assertTrue(page.camera_section.isAncestorOf(page.rotation))
         self.assertTrue(page.production_section.isAncestorOf(page.automatic))
         self.assertFalse(page.save_camera.isEnabled())

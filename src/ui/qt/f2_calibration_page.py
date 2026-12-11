@@ -58,9 +58,13 @@ class F2CalibrationPage(QWidget):
         self.canvas.drag_started.connect(self._drag_start)
         self.canvas.drag_moved.connect(self._drag_move)
         self.canvas.drag_finished.connect(self._drag_end)
-        undo = QShortcut(QKeySequence("Ctrl+Z"), self)
-        undo.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        undo.activated.connect(self._undo_point)
+        self._undo_shortcuts = []
+        for key in ("Ctrl+Z", "Backspace", "Delete"):
+            undo = QShortcut(QKeySequence(key), self)
+            undo.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            undo.setAutoRepeat(False)
+            undo.activated.connect(self._undo_point)
+            self._undo_shortcuts.append(undo)
         self._shape_shortcuts = []
         for key, dx, dy in (("Left",-1,0), ("Right",1,0), ("Up",0,-1), ("Down",0,1)):
             shortcut = QShortcut(QKeySequence(key), self.canvas)
@@ -143,13 +147,12 @@ class F2CalibrationPage(QWidget):
         self.save_action.setObjectName("primaryAction")
         self.save_action.clicked.connect(self._save_current)
         controls.addWidget(self.save_action)
-        self.help = QLabel("Clique nos vértices · arraste para mover\nRoda: zoom · botão central: pan\nSetas: 1 px · Ctrl+A: todos\nEnter: fechar · Ctrl+S: salvar")
+        self.help = QLabel("Clique no primeiro ponto para fechar\nBackspace / Delete: desfazer ponto\nArraste vértice · setas: 1 px\nRoda: zoom · Ctrl+A: todos\nCtrl+S: salvar")
         self.help.setObjectName("hint")
         self.help.setWordWrap(True)
         controls.addWidget(self.help)
         self._shortcuts = []
-        for key, callback in (("Ctrl+A", self._select_all), ("Return", self._close_shape),
-                              ("Enter", self._close_shape), ("Ctrl+S", self._save_current)):
+        for key, callback in (("Ctrl+A", self._select_all), ("Ctrl+S", self._save_current)):
             shortcut = QShortcut(QKeySequence(key), self.canvas)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.setAutoRepeat(False)
@@ -189,8 +192,8 @@ class F2CalibrationPage(QWidget):
             self.path is None or self.matrix is not None or (self.drawing and self.shape_closed)))
 
     def _select_move_tool(self):
-        if self.drawing and not self.shape_closed and self.points:
-            self._close_shape()
+        if self.drawing and not self.shape_closed:
+            self.status.setText("Clique sobre o primeiro vértice para fechar o contorno.")
         elif not self.drawing:
             self._draw_shape()
         self._sync_tools()
@@ -385,7 +388,7 @@ class F2CalibrationPage(QWidget):
         self.vertex_controls.show()
         self._render_shape()
         self.canvas.setFocus()
-        self.status.setText("Clique nos vértices em ordem. Clique no primeiro ou Enter para fechar.")
+        self.status.setText("Clique nos vértices em ordem. Clique sobre o primeiro para fechar.")
         self._sync_tools()
 
     def _shape_vertices(self):
@@ -446,6 +449,8 @@ class F2CalibrationPage(QWidget):
         if self.drawing and self.points and not self.shape_closed:
             self.points.pop()
             self._render_shape()
+            self.status.setText(f"{len(self.points)} vértices · clique no primeiro para fechar.")
+            self._sync_tools()
 
     def _clear_loupe(self):
         self._last_loupe = None
@@ -543,6 +548,7 @@ class F2CalibrationPage(QWidget):
             if vertex < 0 or distances[vertex] > 10:
                 vertex = -1
             self.shape_vertex.setCurrentIndex(vertex+1)
+            self.canvas.setFocus()
             self.shape_drag = (x, y, list(map(tuple, self.points)), vertex,
                                self.matrix.copy() if self.matrix is not None else None)
 
