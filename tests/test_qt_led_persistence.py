@@ -120,6 +120,48 @@ class QtPersistenceTests(unittest.TestCase):
         self.assertEqual({"old": 1}, self.repo.carregar_configuracao_estrita())
         self.assertEqual([], list(self.path.parent.glob(".odin-config-*.tmp")))
 
+    def test_settings_categories_and_production_preferences(self):
+        from unittest.mock import patch
+        from src.ui.qt.settings_page import SettingsPage
+        from PySide6.QtWidgets import QMessageBox
+        self.session.save_camera_settings({"rotation": 180})
+        before = self.repo.carregar_configuracao_estrita()
+        page = SettingsPage(self.session)
+        self.addCleanup(page.close)
+        page.start(None, None, False)
+        self.assertEqual(3, page.sections.count())
+        self.assertEqual(2, page.sections.currentIndex())
+        self.assertTrue(page.project_section.isAncestorOf(page.roi))
+        self.assertTrue(page.camera_section.isAncestorOf(page.rotation))
+        self.assertTrue(page.production_section.isAncestorOf(page.automatic))
+        self.assertFalse(page.save_camera.isEnabled())
+        page.navigation.setCurrentRow(1)
+        self.assertEqual(1, page.sections.currentIndex())
+        self.assertEqual(before, self.repo.carregar_configuracao_estrita())
+        page.automatic.setChecked(True)
+        page.tracking.setChecked(True)
+        page.save_results.setChecked(False)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page._save_production()
+        self.assertEqual(
+            {"automatic": True, "tracking": True, "save_results": False},
+            self.session.production_settings(),
+        )
+        self.assertEqual(180, self.session.camera_settings()["rotation"])
+        page.start(None, None, True)
+        self.assertTrue(page.save_camera.isEnabled())
+        self.assertTrue(page.automatic.isChecked())
+        self.assertTrue(page.tracking.isChecked())
+        self.assertFalse(page.save_results.isChecked())
+
+    def test_production_preferences_atomic_failure(self):
+        self.session.save_production_settings(automatic=False, tracking=False, save_results=True)
+        before = self.repo.carregar_configuracao_estrita()
+        with patch("src.infra.config_repository.os.replace", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.session.save_production_settings(automatic=True, tracking=True, save_results=False)
+        self.assertEqual(before, self.repo.carregar_configuracao_estrita())
+
     def test_polygon_editor_and_camera_settings(self):
         import numpy as np
         from src.ui.qt.engineering_pages import RoiPage

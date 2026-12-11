@@ -236,6 +236,19 @@ resolução mestre incompatível exige parar câmera, sem renegociação silenci
 ou alteração de geometria. Não cria automaticamente novas fotos de preview
 nesta etapa. Testes e validação visual pendentes.
 
+### Paridade — configurações por categoria (etapa 1)
+
+A página interna Configurações passa a ter navegação lateral com Câmera,
+Modo produção e Projeto. Câmera conserva os controles existentes e a
+aplicação na próxima conexão; Projeto reúne referências ópticas, resumo
+da resolução/ROIs e acesso à calibração de presença/contorno/orientações.
+Modo produção permite gravar explicitamente as flags canônicas de análise
+automática e rastreamento F2 e a preferência legada de armazenamento de
+resultados. As três preferências são publicadas juntas pelo repositório
+atômico; nenhuma autorização de produção é concedida ao Qt. Navegar não
+grava configuração. Galerias de referências, captura atualizada e ajustes
+de câmera ao vivo ainda pertencem às etapas posteriores. Reteste pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

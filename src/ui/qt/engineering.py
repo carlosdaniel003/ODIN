@@ -19,6 +19,8 @@ from src.infra.config_repository import ConfigRepository
 from src.models.led_selection import LedSelection
 from src.platform.led_project_repository import instalar_repositorio_projetos_led, normalizar_nome_projeto_led
 from src.platform.camera_advanced_config import instalar_normalizacao_config_repository
+from src.platform.f2_automatic_analysis import F2_AUTO_SETTING_KEY, carregar_analise_automatica_f2
+from src.platform.f2_object_tracking import F2_OBJECT_TRACKING_SETTING_KEY, carregar_rastreamento_automatico_f2
 from src.platform.f2_board_presence_references import (
     F2_BOARD_PRESENCE_KEY, normalizar_referencias_presenca,
 )
@@ -252,6 +254,26 @@ class EngineeringSession:
         cfg = self._strict_config()
         self.draft.references = {kind: obter_referencias_ativas(cfg, self.draft.name, kind)
                                  for kind in TIPOS_REFERENCIA}
+
+    def production_settings(self):
+        return {
+            "automatic": carregar_analise_automatica_f2(self.repository),
+            "tracking": carregar_rastreamento_automatico_f2(self.repository),
+            "save_results": self.repository.obter_salvar_resultados_analise(),
+        }
+
+    def save_production_settings(self, *, automatic, tracking, save_results):
+        # Preserve the canonical settings keys; publish all three together.
+        cfg = self._strict_config()
+        settings = cfg.setdefault("settings", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Configurações do sistema inválidas.")
+        settings.update({
+            F2_AUTO_SETTING_KEY: bool(automatic),
+            F2_OBJECT_TRACKING_SETTING_KEY: bool(tracking),
+            "save_analysis_results": bool(save_results),
+        })
+        escrever_configuracao(self.repository, cfg)
 
     def camera_settings(self):
         return self.repository.obter_configuracoes_camera()
