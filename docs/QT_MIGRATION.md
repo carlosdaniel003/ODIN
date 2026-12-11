@@ -340,6 +340,18 @@ não aparece nos outros modos nem nos canvases de produção/calibração.
 Alterações continuam no rascunho até Aplicar à sessão e salvar projeto.
 Testes de interação Qt e reteste visual pendentes.
 
+### Encerramento responsivo da câmera Qt
+
+Relato físico: ao clicar Parar câmera, permaneceu muito tempo em Encerrando
+captura. Duração e backend ainda não medidos. O pedido cooperativo de parada
+é sinalizado imediatamente ao serviço canônico, antes de entrar no pool
+compartilhado para join/release. O loop deixa de processar novos frames
+após o cancelamento e interrompe a busca de pipelines Linux entre tentativas.
+O worker de limpeza recebe prioridade, sem criar novo executor/timer.
+O timer existente informa duração e se aguarda serviço/driver ou thread.
+Nova captura segue bloqueada até confirmação do encerramento; não declara
+release por timeout. Reteste físico e CI pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

@@ -79,9 +79,13 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         )
         self._capture_thread.start()
 
-    def parar(self) -> None:
+    def solicitar_parada(self) -> None:
+        """Sinal imediato, sem join, release ou chamada bloqueante ao driver."""
         self._ativo = False
         self._stop_event.set()
+
+    def parar(self) -> None:
+        self.solicitar_parada()
         with self._frame_condition:
             self._frame_condition.notify_all()
 
@@ -294,6 +298,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
 
         frames_validos = 0
         for _ in range(self.FRAMES_TESTE_BACKEND):
+            if self._stop_event.is_set():
+                break
             try:
                 sucesso, frame = capture.read()
             except Exception:
@@ -302,7 +308,7 @@ class ThreadedDesktopCameraService(DesktopCameraService):
             if self._frame_basico_valido(frame):
                 frames_validos += 1
 
-        if frames_validos <= 0:
+        if frames_validos <= 0 or self._stop_event.is_set():
             try:
                 capture.release()
             except Exception:
@@ -337,6 +343,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
         )
 
         for indice in ordem:
+            if self._stop_event.is_set():
+                return False
             candidato = candidatos[indice]
             capture = self._abrir_candidato_linux(candidato)
             if capture is None:
@@ -407,6 +415,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                     if not self._abrir_camera():
                         self._stop_event.wait(0.05)
                         continue
+                    if self._stop_event.is_set():
+                        break
                     self._reiniciar_estado_fluxo()
 
                 capture = self._capture
@@ -417,6 +427,9 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                     sucesso, frame = capture.read()
                 except Exception:
                     sucesso, frame = False, None
+
+                if self._stop_event.is_set():
+                    break
 
                 self._frames_lidos_total += 1
                 frame = (
@@ -462,6 +475,9 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                     self._aplicar_configuracoes_hardware()
                     self._controles_automaticos_travados = False
 
+                if self._stop_event.is_set():
+                    break
+
                 frame_processado = self._aplicar_rotacao(frame)
                 integridade = self._validador_integridade.avaliar(
                     frame_processado
@@ -487,6 +503,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                             self._reiniciar_estado_fluxo()
                     continue
 
+                if self._stop_event.is_set():
+                    break
                 self._frames_corrompidos_consecutivos = 0
                 self._frames_validos_sessao += 1
                 estavel = self._avaliar_estabilidade(
@@ -498,7 +516,8 @@ class ThreadedDesktopCameraService(DesktopCameraService):
                 )
 
                 if (
-                    not self._controles_automaticos_travados
+                    not self._stop_event.is_set()
+                    and not self._controles_automaticos_travados
                     and self._frames_validos_sessao
                     >= max(8, int(self.frames_aquecimento))
                     and self._frames_estaveis_consecutivos

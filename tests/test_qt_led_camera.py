@@ -72,6 +72,69 @@ class QtLedCameraTests(unittest.TestCase):
             pool.waitForDone(5000)
             camera.timer.stop()
 
+    def test_stop_signals_capture_before_shared_pool_is_available(self):
+        from src.ui.qt.camera_controller import CameraController, _Task
+        import threading
+
+        busy = threading.Event()
+        release = threading.Event()
+        requested = threading.Event()
+        stopped = threading.Event()
+        class Service:
+            def solicitar_parada(self):
+                requested.set()
+            def parar(self):
+                stopped.set()
+
+        pool = QThreadPool()
+        pool.setMaxThreadCount(1)
+        def aux():
+            busy.set()
+            release.wait(3)
+        pool.start(_Task(aux))
+        camera = CameraController(pool)
+        camera.service = Service()
+        camera.state = "live"
+        try:
+            self.assertTrue(busy.wait(1))
+            camera.stop()
+            self.assertTrue(requested.is_set())
+            self.assertFalse(stopped.is_set())
+            self.assertEqual("stopping", camera.state)
+            camera._stop_started_at = time.monotonic() - 3
+            camera._tick()
+            self.assertIn("aguardando liberação", camera._last_status)
+            camera.discover()
+            self.assertEqual("stopping", camera.state)
+            release.set()
+            self.wait(lambda: camera.state == "idle")
+            self.assertTrue(stopped.is_set())
+        finally:
+            release.set()
+            pool.waitForDone(5000)
+            camera.timer.stop()
+
+    def test_cancelled_read_does_not_process_another_frame(self):
+        from src.platform.threaded_camera_service import ThreadedDesktopCameraService
+        import numpy as np
+        from unittest.mock import patch
+
+        service = ThreadedDesktopCameraService()
+        frame = np.zeros((120,160,3), dtype=np.uint8)
+        class Capture:
+            def read(self):
+                service.solicitar_parada()
+                return True, frame
+            def release(self):
+                pass
+        service._capture = Capture()
+        service._ativo = True
+        with patch.object(service, "_normalizar_frame") as normalize:
+            service._loop_captura()
+            normalize.assert_not_called()
+        self.assertIsNone(service._capture)
+        self.assertTrue(service._stop_event.is_set())
+
     def test_live_controls_use_existing_service_and_preserve_transport(self):
         from src.ui.qt.camera_controller import CameraController
         from src.infra.config_repository import ConfigRepository

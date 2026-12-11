@@ -85,6 +85,7 @@ class CameraController(QObject):
         self._released = threading.Event()
         self._stop_done = threading.Event()
         self._stop_error = None
+        self._stop_started_at = None
         self._capture_thread = None
         self.timer = QTimer(self)
         self.timer.setInterval(FRAME_INTERVAL_MS)
@@ -204,6 +205,11 @@ class CameraController(QObject):
             self._capture_thread = getattr(service, "_capture_thread", None)
             self._stop_done.clear()
             self._stop_error = None
+            self._stop_started_at = time.monotonic()
+            # Do not wait behind the shared technical-view worker to signal stop.
+            request_stop = getattr(service, "solicitar_parada", None)
+            if callable(request_stop):
+                request_stop()
             self._set_state("stopping")
             self._status("Encerrando captura…")
 
@@ -215,7 +221,7 @@ class CameraController(QObject):
                 finally:
                     self._stop_done.set()
 
-            self.pool.start(_Task(stop_service))
+            self.pool.start(_Task(stop_service), 1)
 
     def _tick(self):
         if self.state == "discovering":
@@ -240,19 +246,25 @@ class CameraController(QObject):
             self.snapshot_changed.emit(snap)
             self._status(f"Câmera {self.index} · {snap.mensagem}")
         elif self.state == "stopping":
+            elapsed = time.monotonic() - self._stop_started_at
             if not self._stop_done.is_set() or self.pool.activeThreadCount():
+                if elapsed >= 2:
+                    self._status(f"Encerrando captura · {elapsed:.0f}s · aguardando liberação do serviço/driver.")
                 return
             if self._stop_error is not None:
                 self._set_state("stop_error")
                 self._status(f"Falha ao liberar câmera: {self._stop_error}. Reinicie o programa.")
                 return
             if self._capture_thread is not None and self._capture_thread.is_alive():
+                if elapsed >= 2:
+                    self._status(f"Encerrando captura · {elapsed:.0f}s · thread de captura ainda ativa; reconexão bloqueada.")
                 return
             self.service = None
             self.index = None
             self._capture_thread = None
+            self._stop_started_at = None
             self._set_state("idle")
-            self._status("Câmera parada.")
+            self._status(f"Câmera parada · {elapsed:.2f}s.")
 
     def _poll_discovery(self):
         while True:
