@@ -86,6 +86,61 @@ class QtInteractionTests(unittest.TestCase):
         self.assertEqual([], page.rois)
         self.assertEqual((40, 40, 8), (source[0].centro_x, source[0].centro_y, source[0].raio))
 
+    def test_rotation_handle_mouse_gesture_preserves_geometry_and_draft(self):
+        import numpy as np
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+        from src.models.led_selection import LedSelection
+        from src.core.roi_geometry import pontos_segmento
+        from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+
+        segment = LedSelection("LED_001", 80, 60, 12, tipo_roi="segmento", largura=36, altura=10)
+        polygon = criar_segmento_livre_por_pontos([(105,40),(135,40),(128,60),(105,60)], "LED_002")
+        circle = LedSelection("LED_003", 30, 35, 8)
+        page = RoiPage()
+        self.addCleanup(page.close)
+        page.resize(1100, 750)
+        page.show()
+        self.app.processEvents()
+        page.start(qimage_from_bgr(np.zeros((140, 180, 3), dtype=np.uint8)), (180,140),
+                   [segment, polygon, circle])
+        page.mode.setCurrentIndex(2)
+        canvas = page.canvas
+        viewport = canvas.viewport()
+        button = Qt.MouseButton.LeftButton
+        QTest.mouseClick(viewport, button, pos=canvas.mapFromScene(QPointF(80,60)))
+        self.assertIsNotNone(canvas._rotation_handle)
+        handle = canvas.mapFromScene(canvas._rotation_handle.pos())
+        center = canvas.mapFromScene(QPointF(80,60))
+        delta = handle - center
+        target = center + type(delta)(-delta.y(), delta.x())
+        QTest.mousePress(viewport, button, pos=handle)
+        self.assertIsNotNone(page._rotation)
+        QTest.mouseMove(viewport, target)
+        QTest.mouseRelease(viewport, button, pos=target)
+        rotated = page.rois[0]
+        self.assertAlmostEqual(90, rotated.angulo, delta=2)
+        self.assertEqual((80,60,36,10), (rotated.centro_x,rotated.centro_y,rotated.largura,rotated.altura))
+        self.assertEqual(0, segment.angulo)
+        page.list.setCurrentRow(1)
+        self.assertIsNotNone(canvas._rotation_handle)
+        original = page.rois[1]
+        x,y = original.centro_x, original.centro_y
+        page._rotate_start(x, y-20)
+        page._rotate_move(x+20,y)
+        self.assertAlmostEqual(90, page.rois[1].angulo, delta=.01)
+        self.assertEqual(original.pontos_segmento_livre, page.rois[1].pontos_segmento_livre)
+        self.assertFalse(np.allclose(pontos_segmento(original), pontos_segmento(page.rois[1])))
+        self.assertTrue(page.cancel_pending_drawing())
+        self.assertEqual(original.to_dict(), page.rois[1].to_dict())
+        page.list.setCurrentRow(2)
+        self.assertIsNone(canvas._rotation_handle)
+        page.list.setCurrentRow(0)
+        page.mode.setCurrentIndex(0)
+        self.assertIsNone(canvas._rotation_handle)
+
     def test_polygon_resize_preserves_shape_and_delete_undo_vertex(self):
         import numpy as np
         from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos

@@ -394,7 +394,9 @@ class RoiCanvas(QGraphicsView):
     drag_moved = Signal(int, int)
     drag_finished = Signal()
     resize_requested = Signal(int)
-
+    rotation_started = Signal(float, float)
+    rotation_moved = Signal(float, float)
+    rotation_finished = Signal()
 
     def __init__(self):
         super().__init__()
@@ -408,6 +410,10 @@ class RoiCanvas(QGraphicsView):
         self.drag_enabled = False
         self.resize_enabled = False
         self._dragging = False
+        self._rotating = False
+        self._rotation_handle = None
+        self._rotation_pixmap = None
+        self._rotation_roi = None
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self._image = None
@@ -416,6 +422,9 @@ class RoiCanvas(QGraphicsView):
 
     def set_image(self, image):
         self._segment_preview_item = None
+        self._rotation_handle = None
+        self._rotation_roi = None
+        self._rotating = False
         self._dragging = False
         self.scene().clear()
         self._overlays.clear()
@@ -425,6 +434,9 @@ class RoiCanvas(QGraphicsView):
 
     def clear_image(self):
         self._segment_preview_item = None
+        self._rotation_handle = None
+        self._rotation_roi = None
+        self._rotating = False
         self._dragging = False
         self.scene().clear()
         self._image = None
@@ -439,11 +451,15 @@ class RoiCanvas(QGraphicsView):
             self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
             if self._zoom > 1:
                 self.scale(self._zoom, self._zoom)
+            self._position_rotation_handle()
 
     def wheelEvent(self, event):  # noqa: N802
         if self._image is None:
             return super().wheelEvent(event)
         delta = event.angleDelta().y()
+        if self._rotating:
+            event.accept()
+            return
         if self.resize_enabled and self.drag_enabled and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             if delta:
                 self.resize_requested.emit(1 if delta > 0 else -1)
@@ -459,6 +475,7 @@ class RoiCanvas(QGraphicsView):
             delta = self.mapFromScene(anchor) - position
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + delta.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() + delta.y())
+            self._position_rotation_handle()
         event.accept()
 
     def mouseMoveEvent(self, event):  # noqa: N802
@@ -472,6 +489,10 @@ class RoiCanvas(QGraphicsView):
             return
         if self._image is not None:
             point = self.mapToScene(event.position().toPoint())
+            if self._rotating:
+                self.rotation_moved.emit(point.x(), point.y())
+                event.accept()
+                return
             if self._dragging:
                 self.drag_moved.emit(round(point.x()), round(point.y()))
             if self.scene().sceneRect().contains(point):
@@ -487,6 +508,14 @@ class RoiCanvas(QGraphicsView):
     def mouseReleaseEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.MiddleButton and self._pan_start is not None:
             self._pan_start = None
+            self.unsetCursor()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self._rotating:
+            self._rotating = False
+            point = self.mapToScene(event.position().toPoint())
+            self.rotation_moved.emit(point.x(), point.y())
+            self.rotation_finished.emit()
             self.unsetCursor()
             event.accept()
             return
@@ -510,7 +539,15 @@ class RoiCanvas(QGraphicsView):
             event.accept()
             return
         if self._image is not None and event.button() == Qt.MouseButton.LeftButton:
-            point = self.mapToScene(event.position().toPoint())
+            position = event.position().toPoint()
+            point = self.mapToScene(position)
+            if self._rotation_handle is not None and self.itemAt(position) is self._rotation_handle:
+                self.setFocus(Qt.FocusReason.MouseFocusReason)
+                self._rotating = True
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.rotation_started.emit(point.x(), point.y())
+                event.accept()
+                return
             if self.scene().sceneRect().contains(point):
                 self.setFocus(Qt.FocusReason.MouseFocusReason)
                 if self.drag_enabled:
@@ -538,6 +575,49 @@ class RoiCanvas(QGraphicsView):
         else:
             self._segment_preview_item.setPolygon(points)
             self._segment_preview_item.setPen(pen)
+
+    def _position_rotation_handle(self):
+        if self._rotation_handle is None or self._rotation_roi is None:
+            return
+        x1, y1, x2, y2 = bbox_roi(self._rotation_roi)
+        center_x = (x1 + x2) / 2
+        top = self.mapFromScene(QPointF(center_x, y1))
+        bottom = self.mapFromScene(QPointF(center_x, y2))
+        # Fixed screen-pixel spacing. Prefer above, or below near the top edge.
+        position = top if top.y() >= 38 else bottom
+        offset = -21 if position == top and top.y() >= 38 else 21
+        position.setY(position.y() + offset)
+        # Keep the complete control inside the viewport while its ROI is visible.
+        position.setX(max(15, min(self.viewport().width() - 15, position.x())))
+        position.setY(max(15, min(self.viewport().height() - 15, position.y())))
+        self._rotation_handle.setPos(self.mapToScene(position))
+
+    def set_rotation_handle(self, roi=None):
+        self._rotation_roi = roi
+        if roi is None or not roi.eh_segmento or self._image is None:
+            if self._rotation_handle is not None:
+                self.scene().removeItem(self._rotation_handle)
+                self._rotation_handle = None
+            return
+        if self._rotation_pixmap is None:
+            pixmap = QPixmap(30, 30)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#FACC15"), 1.5))
+            painter.setBrush(QColor("#0B1728"))
+            painter.drawEllipse(QRectF(1, 1, 28, 28))
+            painter.drawPixmap(5, 5, odin_icon("refresh", 20, accent="#FACC15").pixmap(20, 20))
+            painter.end()
+            self._rotation_pixmap = pixmap
+        if self._rotation_handle is None:
+            self._rotation_handle = self.scene().addPixmap(self._rotation_pixmap)
+            self._rotation_handle.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            self._rotation_handle.setOffset(-15, -15)
+            self._rotation_handle.setZValue(20)
+            self._rotation_handle.setToolTip("Clique e arraste para rotacionar a máscara")
+            self._rotation_handle.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._position_rotation_handle()
 
     def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1, color_override=None):
         for item in self._overlays:
@@ -619,6 +699,7 @@ class RoiPage(QWidget):
         self.resolution = None
         self.points = []
         self._drag = None
+        self._rotation = None
         self._segment_start = None
         self._segment_candidate = None
         self._last_loupe = None
@@ -633,6 +714,9 @@ class RoiPage(QWidget):
         self.canvas.drag_moved.connect(self._drag_move)
         self.canvas.drag_finished.connect(self._drag_end)
         self.canvas.resize_requested.connect(self._resize_by_wheel)
+        self.canvas.rotation_started.connect(self._rotate_start)
+        self.canvas.rotation_moved.connect(self._rotate_move)
+        self.canvas.rotation_finished.connect(self._rotate_end)
         row.addWidget(self.canvas, 3)
         panel = QFrame()
         panel.setObjectName("toolbarCard")
@@ -694,12 +778,16 @@ class RoiPage(QWidget):
             self._delete_shortcuts.append(shortcut)
 
     def _mode_changed(self, index):
+        self._cancel_rotation()
         self._cancel_points()
         self._cancel_segment()
         self._drag = None
         self.canvas.drag_enabled = index in (1, 2)
         self.canvas.resize_enabled = index == 2 and self.list.currentRow() >= 0
         self._clear_loupe()
+        self._show_rois(self.list.currentRow(), self.points)
+        if index == 2:
+            self.status.setText("Selecione uma máscara. Arraste para mover; alça amarela para girar; roda para redimensionar.")
         if index == 1:
             self.status.setText("Segmento: pressione no início, arraste até o fim e solte. A espessura é ajustável. ESC cancela.")
 
@@ -708,7 +796,7 @@ class RoiPage(QWidget):
             self._cancel_segment()
         elif self.points:
             self.points.pop()
-            self.canvas.show_rois(self.rois, self.list.currentRow(), self.points)
+            self._show_rois(self.list.currentRow(), self.points)
         else:
             self._remove()
 
@@ -738,6 +826,10 @@ class RoiPage(QWidget):
         self.canvas.set_segment_preview()
 
     def cancel_pending_drawing(self):
+        if self._rotation is not None:
+            self._cancel_rotation()
+            self.status.setText("Rotação cancelada.")
+            return True
         if self._segment_start is not None:
             self._cancel_segment()
             self._refresh_loupe()
@@ -813,6 +905,7 @@ class RoiPage(QWidget):
                 self._drag = (index, x, y, roi)
                 return
         self._drag = None
+        self.list.setCurrentRow(-1)
         self.status.setText("Clique e arraste uma máscara existente.")
 
     def _drag_move(self, x, y):
@@ -839,7 +932,7 @@ class RoiPage(QWidget):
                             centro_x_normalizado=None, centro_y_normalizado=None)
         if roi_dentro_imagem(candidate, *self.resolution):
             self.rois[index] = candidate
-            self.canvas.show_rois(self.rois, index, self.points)
+            self._show_rois(index, self.points)
 
     def _drag_end(self):
         if self._segment_start is not None:
@@ -859,9 +952,62 @@ class RoiPage(QWidget):
             self._drag = None
             self._refresh(index)
 
+    def _show_rois(self, selected=-1, points=()):
+        self.canvas.show_rois(self.rois, selected, points)
+        roi = self.rois[selected] if self.mode.currentIndex() == 2 and 0 <= selected < len(self.rois) else None
+        self.canvas.set_rotation_handle(roi)
+
+    def _rotate_start(self, x, y):
+        index = self.list.currentRow()
+        if self.mode.currentIndex() != 2 or not 0 <= index < len(self.rois):
+            return
+        original = self.rois[index]
+        if not original.eh_segmento:
+            return
+        dx, dy = x - original.centro_x, y - original.centro_y
+        if math.hypot(dx, dy) < 1:
+            return
+        self._drag = None
+        self._rotation = (index, original, math.atan2(dy, dx))
+
+    def _rotate_move(self, x, y):
+        if self._rotation is None:
+            return
+        index, original, start_angle = self._rotation
+        dx, dy = x - original.centro_x, y - original.centro_y
+        if math.hypot(dx, dy) < 1:
+            return
+        delta = math.degrees(math.atan2(dy, dx) - start_angle)
+        candidate = replace(original, angulo=original.angulo + delta)
+        if not roi_dentro_imagem(candidate, *self.resolution):
+            self.status.setText("Rotação fora dos limites da imagem.")
+            return
+        self.rois[index] = candidate
+        self.angle.setValue(round(candidate.angulo))
+        self._show_rois(index, self.points)
+        self.status.setText(f"{candidate.id} · {candidate.angulo:.1f}°")
+
+    def _rotate_end(self):
+        if self._rotation is None:
+            return
+        index = self._rotation[0]
+        self._rotation = None
+        self._refresh(index)
+        self._refresh_loupe()
+
+    def _cancel_rotation(self):
+        self.canvas._rotating = False
+        self.canvas.unsetCursor()
+        if self._rotation is not None:
+            index, original, _ = self._rotation
+            self._rotation = None
+            self.rois[index] = original
+            self._refresh(index)
+            self._refresh_loupe()
+
     def _resize_by_wheel(self, direction):
         index = self.list.currentRow()
-        if self.mode.currentIndex() != 2 or index < 0 or not direction:
+        if self.mode.currentIndex() != 2 or index < 0 or not direction or self._rotation is not None:
             return
         roi = self.rois[index]
         step = 1 if direction > 0 else -1
@@ -894,6 +1040,7 @@ class RoiPage(QWidget):
         return box
 
     def start(self, image, resolution, rois):
+        self._cancel_rotation()
         self.resolution = resolution
         self.points.clear()
         self._drag = None
@@ -915,7 +1062,7 @@ class RoiPage(QWidget):
 
     def _select(self, row):
         self.canvas.resize_enabled = self.mode.currentIndex() == 2 and 0 <= row < len(self.rois)
-        self.canvas.show_rois(self.rois, row, self.points)
+        self._show_rois(row, self.points)
         if 0 <= row < len(self.rois):
             roi = self.rois[row]
             self.radius.setValue(roi.raio)
@@ -947,7 +1094,7 @@ class RoiPage(QWidget):
             if self.points and self.points[-1] == (x, y):
                 return
             self.points.append((x, y))
-            self.canvas.show_rois(self.rois, selected, self.points)
+            self._show_rois(selected, self.points)
             self.status.setText(f"{len(self.points)} vértices. Clique perto do primeiro para fechar; ESC cancela.")
             return
         if mode != 0:
@@ -962,7 +1109,7 @@ class RoiPage(QWidget):
     def _cancel_points(self, *_):
         self.points.clear()
         if hasattr(self, "list"):
-            self.canvas.show_rois(self.rois, self.list.currentRow())
+            self._show_rois(self.list.currentRow())
 
     def _finish_points(self):
         if self.resolution is None:
@@ -979,12 +1126,16 @@ class RoiPage(QWidget):
         self._refresh(len(self.rois) - 1)
 
     def _remove(self):
+        self._cancel_rotation()
         index = self.list.currentRow()
         if index >= 0:
             del self.rois[index]
             self._refresh(min(index, len(self.rois) - 1))
 
     def _apply(self):
+        if self._rotation is not None:
+            self.status.setText("Conclua ou cancele a rotação antes de aplicar.")
+            return
         if self._segment_start is not None:
             self.status.setText("Conclua ou cancele o arraste antes de aplicar.")
             return

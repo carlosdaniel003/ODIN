@@ -327,6 +327,19 @@ reiniciar e conferir persistência. Comparar Tk/Qt no mesmo equipamento.
 Medir FPS, latência p50/p95 e estabilidade, não inferir de CI.
 Paridade integral ainda não comprovada; não promover runtime.
 
+### Alça de rotação — editor Selecionar LEDs
+
+No modo Selecionar/mover, somente a máscara segmentada selecionada
+(retangular chanfrada ou livre) recebe uma alça amarela de rotação com
+tamanho fixo em pixels de tela. Pressionar e arrastar a alça altera
+o ângulo em coordenadas originais, relativo ao início do gesto, preservando
+centro, dimensões, ID e vértices locais. A geometria usa o modelo LedSelection
+e a validação de limites já existentes. ESC restaura o início do gesto.
+Círculos não exibem alça: sua rotação não altera a geometria. A alça
+não aparece nos outros modos nem nos canvases de produção/calibração.
+Alterações continuam no rascunho até Aplicar à sessão e salvar projeto.
+Testes de interação Qt e reteste visual pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
