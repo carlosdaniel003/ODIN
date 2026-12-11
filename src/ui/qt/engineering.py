@@ -11,6 +11,8 @@ from uuid import uuid4
 import cv2
 
 from src.core.feature_extractor import extrair_features_selecao
+from src.infra.image_io import salvar_imagem_opencv
+from src.platform.led_project_preview_store import definir_preview_projeto_led
 
 from src.core.operation_engine import OperationEngine
 from src.core.roi_geometry import roi_dentro_imagem
@@ -205,6 +207,28 @@ class EngineeringSession:
         if self.draft.name == old:
             self.use_project(self.read_project(name))
         return name
+
+    def save_project_preview(self, frame):
+        self.draft.validate_frame(frame)
+        cfg = self._strict_config()
+        name = self.draft.name
+        if not name or not self._raw_project(cfg, name):
+            raise ValueError("Carregue um projeto salvo.")
+        saved = self.read_project(name)
+        if saved.resolution is None or self._signature(saved) != self._signature(self.draft):
+            raise ValueError("Salve as ROIs e a resolução mestre antes de atualizar a foto.")
+        directory = Path(self.repository.config_file).parent / "led_project_previews"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"preview_qt_{uuid4().hex}.png"
+        try:
+            if not salvar_imagem_opencv(path, frame):
+                raise OSError("Não foi possível gravar a foto.")
+            if not definir_preview_projeto_led(self.repository, name, str(path), strict=True):
+                raise ValueError("Não foi possível cadastrar a foto.")
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        return path
 
     def capture_reference(self, frame, roi, kind, scope="project", index=None):
         if kind not in TIPOS_REFERENCIA or scope not in ("project", "global"):

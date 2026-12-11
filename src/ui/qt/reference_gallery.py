@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout
 
-from src.ui.qt.dashboard_widgets import paint_guides
+from src.ui.qt.dashboard_widgets import ImageViewer, paint_guides
 
 
 class ReferenceCard(QFrame):
@@ -12,6 +12,10 @@ class ReferenceCard(QFrame):
     def __init__(self, title, action):
         super().__init__()
         self.setObjectName("imageCard")
+        self.title = title
+        self.path = None
+        self.guides = ()
+        self.resolution = None
         layout = QVBoxLayout(self)
         heading = QLabel(title)
         heading.setObjectName("imageHeading")
@@ -29,11 +33,18 @@ class ReferenceCard(QFrame):
         self.action = QPushButton(action)
         self.action.clicked.connect(self.clicked.emit)
         layout.addWidget(self.action)
+        self.enlarge = QPushButton("Ampliar")
+        self.enlarge.clicked.connect(self._enlarge)
+        layout.addWidget(self.enlarge)
         self.set_photo(None, "Não cadastrada")
 
     def set_photo(self, path, status, *, rois=(), resolution=None):
         """Decode at bounded display size, keeping original coordinates for guides."""
         self.image.clear()
+        self.path = None
+        self.guides = ()
+        self.resolution = resolution
+        self.enlarge.setEnabled(False)
         if not path:
             self.image.setText("SEM FOTO")
             self.status.setText(status)
@@ -54,3 +65,18 @@ class ReferenceCard(QFrame):
             paint_guides(pixmap, rois, *resolution, 0)
         self.image.setPixmap(pixmap)
         self.status.setText(status)
+        self.path = path
+        self.guides = tuple(rois)
+        self.enlarge.setEnabled(True)
+
+    def _enlarge(self):
+        if not self.path:
+            return
+        image = QImageReader(str(self.path)).read()
+        if image.isNull():
+            self.set_photo(self.path, "Foto indisponível")
+            return
+        pixmap = QPixmap.fromImage(image)
+        if self.resolution == (image.width(), image.height()):
+            paint_guides(pixmap, self.guides, image.width(), image.height(), 0)
+        ImageViewer(self.title, pixmap, self).exec()

@@ -151,6 +151,40 @@ class F2QtCalibrationTests(unittest.TestCase):
         page.refresh_board_gallery()
         self.assertTrue(page.board_cards["board_on"].image.pixmap().isNull())
 
+    def test_fresh_capture_and_project_preview(self):
+        import numpy as np
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.f2_calibration_page import F2CalibrationPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from src.platform.led_project_preview_store import localizar_arquivo_preview_projeto_led
+        latest = [np.full_like(self.frame, 20)]
+        provider = lambda: latest[0]
+        page = SettingsPage(self.session, provider, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(self.frame, qimage_from_bgr(self.frame), False)
+        page._capture_source()
+        self.assertEqual(20, int(page.frame[0, 0, 0]))
+        latest[0][:] = 40
+        self.assertEqual(20, int(page.frame[0, 0, 0]))
+        editor = F2CalibrationPage(self.session, qimage_from_bgr, provider)
+        self.addCleanup(editor.close)
+        editor.start(self.frame, "board_on")
+        editor._use_snapshot()
+        self.assertEqual(40, int(editor.frame[0, 0, 0]))
+        old = self.session.save_project_preview(self.frame)
+        new = self.session.save_project_preview(latest[0])
+        self.assertTrue(old.exists())
+        self.assertEqual(new, localizar_arquivo_preview_projeto_led(self.repo, "TESTE"))
+        before = self.repo.config_file.read_bytes()
+        with patch.object(self.repo, "escrever_configuracao_atomica", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.session.save_project_preview(self.frame)
+        self.assertEqual(before, self.repo.config_file.read_bytes())
+        self.assertEqual({old, new}, set(new.parent.glob("*.png")))
+        page.refresh_board_gallery()
+        self.assertTrue(page.project_card.enlarge.isEnabled())
+        self.assertFalse(page.board_cards["empty_support"].enlarge.isEnabled())
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

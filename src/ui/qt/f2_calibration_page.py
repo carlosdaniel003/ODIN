@@ -4,7 +4,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
     QLabel, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -18,16 +19,22 @@ from src.platform.f2_tracking_orientation_references import (
     F2_ORIENTATION_SLOTS, referencia_orientacao_calibrada, _compor_esquerda,
 )
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
+from src.ui.qt.dashboard_widgets import ImageViewer, paint_guides
+from PySide6.QtGui import QPixmap
 from src.ui.qt.f2_calibration import F2Calibration
 
 
 class F2CalibrationPage(QWidget):
     back = Signal()
 
-    def __init__(self, session, image_converter):
+    def __init__(self, session, image_converter, frame_provider=None):
         super().__init__()
         self.calibration = F2Calibration(session)
         self.convert = image_converter
+        self.frame_provider = frame_provider
+        self.drag_origin = None
+        self.drag_matrix = None
+        self.drag_points = None
         self.snapshot = None
         self.frame = None
         self.path = None
@@ -40,6 +47,12 @@ class F2CalibrationPage(QWidget):
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
         self.canvas.image_clicked.connect(self._click)
+        self.canvas.drag_started.connect(self._drag_start)
+        self.canvas.drag_moved.connect(self._drag_move)
+        self.canvas.drag_finished.connect(self._drag_end)
+        undo = QShortcut(QKeySequence("Ctrl+Z"), self)
+        undo.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        undo.activated.connect(self._undo_point)
         row.addWidget(self.canvas, 3)
         side = QFrame()
         side.setObjectName("toolbarCard")
@@ -58,11 +71,14 @@ class F2CalibrationPage(QWidget):
         self.photo_status.setWordWrap(True)
         controls.addWidget(self.photo_status)
         self._button(controls, "Abrir foto salva", self._load_saved)
-        self._button(controls, "Usar snapshot atual", self._use_snapshot)
+        self._button(controls, "Capturar foto atual da câmera", self._use_snapshot)
+        self._button(controls, "Ampliar foto", self._enlarge)
+        self._button(controls, "Ajustar zoom", self.canvas.reset_zoom)
         self._button(controls, "Importar foto", self._import_file)
         self._button(controls, "Salvar foto neste slot", self._save_photo)
         self._button(controls, "Remover foto do slot", self._remove_photo)
         self._button(controls, "Redesenhar contorno canônico", self._draw_shape)
+        self._button(controls, "Desfazer último vértice", self._undo_point)
         self._button(controls, "Salvar contorno fechado", self._save_shape)
         self._button(controls, "Cancelar desenho / recarregar", self._load_saved)
         self.adjustments = QFrame()
@@ -134,6 +150,8 @@ class F2CalibrationPage(QWidget):
         self.stamp = None
         self.points = []
         self.drawing = False
+        self.canvas.drag_enabled = False
+        self._drag_end()
         self.canvas.clear_image()
         self.adjustments.hide()
         self.photo_status.clear()
@@ -165,12 +183,14 @@ class F2CalibrationPage(QWidget):
                     self.vertex.addItem(f"Vértice {i + 1}", i)
                 self.vertex.blockSignals(False)
                 self.adjustments.show()
+                self.canvas.drag_enabled = True
                 self._render_orientation()
                 calibrated = referencia_orientacao_calibrada(entry, self.stamp)
                 self.status.setText("Calibrada." if calibrated else "Pendente. Ajuste contorno e LEDs e confirme o alinhamento.")
             elif slot in F2_BOARD_SHAPE_ALLOWED_SLOTS:
                 shape, _ = self.calibration.shape()
-                self.canvas.show_rois([shape] if shape else [])
+                _, _, saved = self.calibration.context()
+                self.canvas.show_rois(([shape] if shape else []) + saved.rois)
                 self.status.setText("Use Redesenhar contorno para editar o polígono canônico.")
             else:
                 self.status.setText("Foto do suporte vazio cadastrada.")
@@ -187,7 +207,10 @@ class F2CalibrationPage(QWidget):
 
     def _use_snapshot(self):
         try:
-            self._use_frame(self.snapshot)
+            frame = self.frame_provider() if self.frame_provider is not None else self.snapshot
+            if frame is None:
+                raise ValueError("Nenhum frame atual da câmera. Importe uma foto ou conecte a câmera.")
+            self._use_frame(frame.copy())
         except Exception as exc:
             self.status.setText(str(exc))
 
@@ -228,6 +251,7 @@ class F2CalibrationPage(QWidget):
             self.status.setText("Abra a foto cadastrada da placa acesa ou apagada.")
             return
         self.drawing = True
+        self.canvas.drag_enabled = False
         self.points = []
         self.canvas.show_rois([])
         self.status.setText("Clique nos vértices em ordem. Roda: zoom; botão central: arrastar.")
@@ -239,6 +263,55 @@ class F2CalibrationPage(QWidget):
         elif self.matrix is not None and self.vertex.currentData() is not None and self.vertex.currentData() >= 0:
             self.points[self.vertex.currentData()] = (x, y)
             self._render_orientation()
+
+    def _undo_point(self):
+        if self.drawing and self.points:
+            self.points.pop()
+            self.canvas.show_rois([], draft_points=self.points)
+
+    def _enlarge(self):
+        if self.frame is None:
+            return
+        pixmap = QPixmap.fromImage(self.convert(self.frame))
+        if self.matrix is not None:
+            rois = self.calibration.preview_orientation(self.matrix, self.points)
+        elif self.slot.currentData() in F2_BOARD_SHAPE_ALLOWED_SLOTS:
+            shape, _ = self.calibration.shape()
+            _, _, saved = self.calibration.context()
+            rois = ([shape] if shape else []) + saved.rois
+        else:
+            rois = []
+        paint_guides(pixmap, rois, pixmap.width(), pixmap.height(), 0)
+        ImageViewer(self.slot.currentText(), pixmap, self).exec()
+
+    def _drag_start(self, x, y):
+        if self.matrix is None:
+            return
+        vertex = self.vertex.currentData()
+        if vertex is not None and vertex >= 0:
+            self._click(x, y)
+            return
+        self.drag_origin = (x, y)
+        self.drag_matrix = self.matrix.copy()
+        self.drag_points = np.asarray(self.points).copy()
+
+    def _drag_move(self, x, y):
+        if self.matrix is None:
+            return
+        if not (0 <= x < self.frame.shape[1] and 0 <= y < self.frame.shape[0]):
+            return
+        vertex = self.vertex.currentData()
+        if vertex is not None and vertex >= 0:
+            self._click(x, y)
+        elif self.drag_origin is not None:
+            dx, dy = x - self.drag_origin[0], y - self.drag_origin[1]
+            adjustment = np.array([[1, 0, dx], [0, 1, dy]], dtype=np.float32)
+            self.matrix = _compor_esquerda(adjustment, self.drag_matrix)
+            self.points = transformar_pontos_rastreamento_f2(self.drag_points, adjustment)
+            self._render_orientation()
+
+    def _drag_end(self):
+        self.drag_origin = self.drag_matrix = self.drag_points = None
 
     def _save_shape(self):
         if not self.drawing:

@@ -369,11 +369,11 @@ class MainWindow(QMainWindow):
         self.roi_page.back.connect(self._back_to_dashboard)
         self.roi_page.applied.connect(self._rois_applied)
         self.pages.addWidget(self.roi_page)
-        self.settings_page = SettingsPage(self.engineering)
+        self.settings_page = SettingsPage(self.engineering, self._reference_camera_frame, qimage_from_bgr)
         self.settings_page.back.connect(self._back_to_dashboard)
         self.settings_page.changed.connect(self._reset_verdict)
         self.pages.addWidget(self.settings_page)
-        self.calibration_page = F2CalibrationPage(self.engineering, qimage_from_bgr)
+        self.calibration_page = F2CalibrationPage(self.engineering, qimage_from_bgr, self._reference_camera_frame)
         self.calibration_page.back.connect(self.open_settings)
         self.settings_page.calibration.connect(self.open_calibration)
         self.pages.addWidget(self.calibration_page)
@@ -744,6 +744,12 @@ class MainWindow(QMainWindow):
         self._reset_verdict()
         self.log.appendPlainText(f"Projeto {draft.name} salvo: {len(draft.rois)} ROIs.")
         self._back_to_dashboard()
+
+    def _reference_camera_frame(self):
+        # The existing camera controller publishes the latest frame; no new stream.
+        if self.camera.state != "live" or self._frozen or self._frame is None:
+            return None
+        return self._frame.copy()
 
     def open_settings(self):
         if self._job is not None or self.camera.state not in ("idle", "live"):

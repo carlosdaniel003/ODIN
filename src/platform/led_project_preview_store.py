@@ -82,13 +82,16 @@ def definir_preview_projeto_led(
     repository: ConfigRepository,
     nome_projeto: str | None,
     caminho_imagem: str,
+    *,
+    strict: bool = False,
 ) -> bool:
     nome = normalizar_nome_projeto_led(nome_projeto)
     caminho = str(caminho_imagem or "").strip()
     if not nome or not caminho:
         return False
 
-    configuracao = repository.carregar_configuracao_existente_sem_alerta()
+    configuracao = (repository.carregar_configuracao_estrita() if strict
+                    else repository.carregar_configuracao_existente_sem_alerta())
     if not isinstance(configuracao, dict):
         configuracao = {}
 
@@ -98,7 +101,10 @@ def definir_preview_projeto_led(
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     configuracao[CHAVE_PREVIEWS_PROJETO] = previews
-    _escrever_configuracao(repository, configuracao)
+    if strict:
+        repository.escrever_configuracao_atomica(configuracao)
+    else:
+        _escrever_configuracao(repository, configuracao)
     return True
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
-    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QFileDialog, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 from config import (
     CAMERA_FORMATS, CAMERA_ROTATIONS, CAMERA_FPS_MAX,
@@ -13,6 +13,7 @@ from config import (
 )
 from src.platform.camera_advanced_config import _CONTROLES_AVANCADOS
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
+from src.infra.image_io import carregar_imagem_opencv
 from src.ui.qt.reference_gallery import ReferenceCard
 from src.ui.qt.f2_calibration import F2Calibration
 from src.platform.f2_board_presence_references import F2_BOARD_REF_SLOTS
@@ -26,9 +27,11 @@ class SettingsPage(QWidget):
     changed = Signal()
     calibration = Signal(str)
 
-    def __init__(self, session):
+    def __init__(self, session, frame_provider=None, image_converter=None):
         super().__init__()
         self.session = session
+        self.frame_provider = frame_provider
+        self.convert = image_converter
         self.frame = None
         self.rois = []
         self.selected_reference = None
@@ -81,8 +84,11 @@ class SettingsPage(QWidget):
         self.gallery_notice.setWordWrap(True)
         layout.addWidget(self.gallery_notice)
         self.board_cards = {}
-        self.project_card = ReferenceCard("Foto principal do projeto", "Abrir calibração")
-        self.project_card.clicked.connect(lambda: self.calibration.emit(""))
+        self.project_card = ReferenceCard("Foto principal do projeto", "Capturar foto principal")
+        self.project_card.clicked.connect(self._capture_project_photo)
+        import_project = QPushButton("Importar foto principal")
+        import_project.clicked.connect(self._import_project_photo)
+        self.project_card.layout().addWidget(import_project)
         self.contour_card = ReferenceCard("Contorno canônico · 0°", "Editar contorno")
         self.contour_slot = "board_on"
         self.contour_card.clicked.connect(lambda: self.calibration.emit(self.contour_slot))
@@ -122,6 +128,15 @@ class SettingsPage(QWidget):
         row.addWidget(self.canvas, 2)
         form = QVBoxLayout()
         row.addLayout(form, 1)
+        self.source_status = QLabel("Nenhuma imagem disponível.")
+        self.source_status.setWordWrap(True)
+        form.addWidget(self.source_status)
+        snapshot = QPushButton("Capturar foto atual da câmera")
+        snapshot.clicked.connect(self._capture_source)
+        form.addWidget(snapshot)
+        import_source = QPushButton("Importar foto para referência")
+        import_source.clicked.connect(self._import_source)
+        form.addWidget(import_source)
         self.roi = QComboBox()
         self.roi.currentIndexChanged.connect(self._show_roi)
         self.kind = QComboBox()
@@ -237,17 +252,7 @@ class SettingsPage(QWidget):
 
     def start(self, frame, image, camera_idle):
         self.session.refresh_references()
-        self.frame = frame
-        self.rois = list(self.session.draft.rois) if frame is not None else []
-        self.roi.blockSignals(True)
-        self.roi.clear()
-        self.roi.addItems([roi.id for roi in self.rois])
-        self.roi.blockSignals(False)
-        if image is not None:
-            self.canvas.set_image(image)
-        else:
-            self.canvas.clear_image()
-        self._show_roi(self.roi.currentIndex())
+        self._set_source(frame, image, "Snapshot inicial" if frame is not None else "Nenhuma imagem disponível.")
         settings = self.session.camera_settings()
         self.fps.setValue(settings["fps"])
         self.format.setCurrentText(settings["format"])
@@ -274,6 +279,82 @@ class SettingsPage(QWidget):
         self.status.setText("Referências utilizam um snapshot fixo. Confirme o estado físico antes de salvar.")
         self.refresh()
         self.refresh_board_gallery()
+
+    def _set_source(self, frame, image, description):
+        if frame is not None:
+            self.session.draft.validate_frame(frame)
+        previous = self.roi.currentText()
+        self.frame = frame.copy() if frame is not None else None
+        self.rois = list(self.session.draft.rois) if frame is not None else []
+        self.roi.blockSignals(True)
+        self.roi.clear()
+        self.roi.addItems([roi.id for roi in self.rois])
+        index = self.roi.findText(previous)
+        if index >= 0:
+            self.roi.setCurrentIndex(index)
+        self.roi.blockSignals(False)
+        if image is not None:
+            self.canvas.set_image(image)
+        else:
+            self.canvas.clear_image()
+        self._show_roi(self.roi.currentIndex())
+        self.source_status.setText(description)
+        self.add.setEnabled(self.frame is not None and bool(self.rois) and bool(self.session.draft.name))
+        self.replace.setEnabled(self.add.isEnabled() and self.selected_reference is not None)
+
+    def _latest_frame(self):
+        frame = self.frame_provider() if self.frame_provider is not None else None
+        if frame is None:
+            raise ValueError("Nenhum frame atual da câmera. Conecte a câmera ou importe uma foto.")
+        return frame
+
+    @staticmethod
+    def _choose_image():
+        path, _ = QFileDialog.getOpenFileName(None, "Selecionar fotografia completa", "",
+                                             "Imagens (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)")
+        if not path:
+            return None
+        frame = carregar_imagem_opencv(path)
+        if frame is None or not frame.size:
+            raise ValueError("Não foi possível ler a fotografia.")
+        return frame
+
+    def _capture_source(self):
+        try:
+            frame = self._latest_frame()
+            self._set_source(frame, self.convert(frame), "Foto atual da câmera · congelada para seleção.")
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _import_source(self):
+        try:
+            frame = self._choose_image()
+            if frame is not None:
+                self._set_source(frame, self.convert(frame), "Foto importada · selecione a ROI.")
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _save_project_photo(self, frame):
+        if QMessageBox.question(self, "Foto principal", "Salvar esta fotografia como preview do projeto?") != QMessageBox.StandardButton.Yes:
+            return
+        self.session.save_project_preview(frame)
+        self.refresh_board_gallery()
+        self.changed.emit()
+        self.status.setText("Foto principal atualizada.")
+
+    def _capture_project_photo(self):
+        try:
+            self._save_project_photo(self._latest_frame())
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _import_project_photo(self):
+        try:
+            frame = self._choose_image()
+            if frame is not None:
+                self._save_project_photo(frame)
+        except Exception as exc:
+            self.status.setText(str(exc))
 
     def refresh_board_gallery(self):
         draft = self.session.draft

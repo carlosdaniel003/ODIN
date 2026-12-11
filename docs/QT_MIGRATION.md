@@ -264,6 +264,20 @@ Não altera os contratos de armazenamento, limites de referências ou
 julgamento F2/F3. Captura ao vivo renovada e edição visual ampliada ainda
 pendentes. Reteste automatizado e visual pendentes.
 
+### Paridade — captura e edição de referências (etapa 3)
+
+Capturar em configurações ou calibração lê o último frame publicado pela
+câmera única no instante do clique, sem abrir outro stream. Foto fica
+congelada para seleção/confirmacão; câmera indisponível não usa frame antigo.
+Importação óptica exige imagem completa na resolução mestre, com ROI
+existente selecionada. Foto principal pode ser capturada/importada e salva
+explicitamente no cadastro canônico de previews com publicação atômica;
+versões anteriores permanecem no disco. Cards abrem imagem original com
+zoom/pan e guias válidas. Editor F2 permite arrastar alinhamento completo
+ou vértice selecionado, desfazer ponto do contorno e ajustar zoom.
+Nenhuma alteração nos motores ou julgamentos. Ajuste de câmera ao vivo
+e paridade física permanecem pendentes. Reteste automatizado pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.
