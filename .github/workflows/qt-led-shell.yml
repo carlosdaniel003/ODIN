@@ -13,6 +13,7 @@ on:
       - 'src/platform/desktop_profile.py'
       - 'src/platform/production_log.py'
       - 'src/platform/segment_display_operation_window.py'
+      - 'src/platform/segment_display_roi_editor.py'
       - 'src/platform/reference_capture.py'
       - 'src/platform/freeform_segment_roi.py'
       - 'src/platform/f2_*.py'

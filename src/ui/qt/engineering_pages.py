@@ -20,6 +20,7 @@ from src.platform.freeform_segment_roi import (
     FECHAR_SEGMENTO_DISTANCIA_CANVAS_PX, criar_segmento_livre_por_pontos,
 )
 from src.platform.led_project_preview_store import localizar_arquivo_preview_projeto_led
+from src.platform.segment_display_roi_editor import criar_segmento_por_arrasto
 
 
 def page_heading(layout, title, back):
@@ -244,8 +245,11 @@ class RoiCanvas(QGraphicsView):
         self.viewport().setMouseTracking(True)
         self._image = None
         self._overlays = []
+        self._segment_preview_item = None
 
     def set_image(self, image):
+        self._segment_preview_item = None
+        self._dragging = False
         self.scene().clear()
         self._overlays.clear()
         self._image = self.scene().addPixmap(QPixmap.fromImage(image))
@@ -253,6 +257,8 @@ class RoiCanvas(QGraphicsView):
         self.reset_zoom()
 
     def clear_image(self):
+        self._segment_preview_item = None
+        self._dragging = False
         self.scene().clear()
         self._image = None
         self._overlays.clear()
@@ -319,6 +325,8 @@ class RoiCanvas(QGraphicsView):
             return
         if event.button() == Qt.MouseButton.LeftButton and self._dragging:
             self._dragging = False
+            point = self.mapToScene(event.position().toPoint())
+            self.drag_moved.emit(round(point.x()), round(point.y()))
             self.drag_finished.emit()
             event.accept()
             return
@@ -346,6 +354,23 @@ class RoiCanvas(QGraphicsView):
                 event.accept()
                 return
         super().mousePressEvent(event)
+
+    def set_segment_preview(self, roi=None, *, valid=True):
+        """One transient polygon; update its geometry without rebuilding ROIs."""
+        if roi is None:
+            if self._segment_preview_item is not None:
+                self.scene().removeItem(self._segment_preview_item)
+                self._segment_preview_item = None
+            return
+        points = QPolygonF([QPointF(float(x), float(y)) for x, y in pontos_segmento(roi)])
+        pen = QPen(QColor("#FACC15" if valid else "#EF4444"), 2, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        if self._segment_preview_item is None:
+            self._segment_preview_item = self.scene().addPolygon(points, pen)
+            self._segment_preview_item.setZValue(10)
+        else:
+            self._segment_preview_item.setPolygon(points)
+            self._segment_preview_item.setPen(pen)
 
     def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1, color_override=None):
         for item in self._overlays:
@@ -427,6 +452,8 @@ class RoiPage(QWidget):
         self.resolution = None
         self.points = []
         self._drag = None
+        self._segment_start = None
+        self._segment_candidate = None
         self._last_loupe = None
         layout = QVBoxLayout(self)
         page_heading(layout, "SELECIONAR LEDs · RASCUNHO DE SESSÃO", self.back.emit)
@@ -463,9 +490,13 @@ class RoiPage(QWidget):
         self.width = self._spin(8, 2000, 48)
         self.height = self._spin(4, 2000, 14)
         self.angle = self._spin(-180, 180, 0)
+        # Comprimento e ângulo são medidos pelo arraste, não prescritos.
+        self.width.setRange(1, 100000)
+        self.width.setReadOnly(True)
+        self.angle.setReadOnly(True)
         form.addRow("Raio (px)", self.radius)
-        form.addRow("Largura (px)", self.width)
-        form.addRow("Altura (px)", self.height)
+        form.addRow("Comprimento (px)", self.width)
+        form.addRow("Espessura (px)", self.height)
         form.addRow("Ângulo (°)", self.angle)
         controls.addLayout(form)
         self.list = QListWidget()
@@ -497,13 +528,18 @@ class RoiPage(QWidget):
 
     def _mode_changed(self, index):
         self._cancel_points()
+        self._cancel_segment()
         self._drag = None
-        self.canvas.drag_enabled = index == 2
+        self.canvas.drag_enabled = index in (1, 2)
         self.canvas.resize_enabled = index == 2 and self.list.currentRow() >= 0
         self._clear_loupe()
+        if index == 1:
+            self.status.setText("Segmento: pressione no início, arraste até o fim e solte. A espessura é ajustável. ESC cancela.")
 
     def _delete_or_undo(self):
-        if self.points:
+        if self._segment_start is not None:
+            self._cancel_segment()
+        elif self.points:
             self.points.pop()
             self.canvas.show_rois(self.rois, self.list.currentRow(), self.points)
         else:
@@ -527,6 +563,20 @@ class RoiPage(QWidget):
         self._cancel_points()
         self.status.setText("Desenho cancelado. Máscaras existentes preservadas.")
         return True
+
+    def _cancel_segment(self):
+        self._segment_start = None
+        self._segment_candidate = None
+        self.canvas._dragging = False
+        self.canvas.set_segment_preview()
+
+    def cancel_pending_drawing(self):
+        if self._segment_start is not None:
+            self._cancel_segment()
+            self._refresh_loupe()
+            self.status.setText("Segmento cancelado. Máscaras existentes preservadas.")
+            return True
+        return self.cancel_pending_vertices()
 
     def _update_loupe(self, x, y):
         now = time.monotonic()
@@ -570,17 +620,25 @@ class RoiPage(QWidget):
         if self.mode.currentIndex() == 0:
             radius = self.radius.value() * scale
             painter.drawEllipse(QPointF(95, 95), radius, radius)
-        elif self.mode.currentIndex() == 1:
-            width, height = self.width.value()*scale, self.height.value()*scale
-            painter.translate(95, 95)
-            painter.rotate(self.angle.value())
-            painter.drawRect(QRectF(-width/2, -height/2, width, height))
-            painter.resetTransform()
+        elif self.mode.currentIndex() == 1 and self._segment_candidate is not None:
+            candidate = self._segment_candidate
+            if not roi_dentro_imagem(candidate, *self.resolution):
+                painter.setPen(QPen(QColor("#EF4444"), 2))
+            painter.drawPolygon(QPolygonF([project(px, py) for px, py in pontos_segmento(candidate)]))
         painter.end()
         self.loupe.setPixmap(shown)
         self._last_loupe = (now, x, y)
 
     def _drag_start(self, x, y):
+        if self.resolution is None:
+            return
+        if self.mode.currentIndex() == 1:
+            self._segment_start = (x, y)
+            self._segment_candidate = None
+            self.canvas.set_segment_preview()
+            return
+        if self.mode.currentIndex() != 2:
+            return
         for index in range(len(self.rois)-1, -1, -1):
             roi = self.rois[index]
             if ponto_dentro_roi(roi, x, y):
@@ -591,6 +649,21 @@ class RoiPage(QWidget):
         self.status.setText("Clique e arraste uma máscara existente.")
 
     def _drag_move(self, x, y):
+        if self._segment_start is not None:
+            start_x, start_y = self._segment_start
+            # A criação legada mantém a largura padrão em arrastes curtos.
+            # A partir do comprimento mínimo, mede comprimento e direção reais.
+            candidate = criar_segmento_por_arrasto(
+                start_x, start_y, x, y, self.height.value(), self._next_id())
+            self._segment_candidate = candidate
+            valid = roi_dentro_imagem(candidate, *self.resolution)
+            self.canvas.set_segment_preview(candidate, valid=valid)
+            self.width.setValue(candidate.largura)
+            self.angle.setValue(round(candidate.angulo))
+            self.status.setText(
+                f"{candidate.largura} × {candidate.altura} px · {candidate.angulo:.1f}°"
+                if valid else "Segmento fora dos limites da imagem.")
+            return
         if self._drag is None:
             return
         index, start_x, start_y, original = self._drag
@@ -602,6 +675,18 @@ class RoiPage(QWidget):
             self.canvas.show_rois(self.rois, index, self.points)
 
     def _drag_end(self):
+        if self._segment_start is not None:
+            candidate = self._segment_candidate
+            self._cancel_segment()
+            if candidate is None or not roi_dentro_imagem(candidate, *self.resolution):
+                self.status.setText("Segmento não criado: geometria inválida ou fora da imagem.")
+                self._refresh_loupe()
+                return
+            self.rois.append(candidate)
+            self._refresh(len(self.rois)-1)
+            self._refresh_loupe()
+            self.status.setText(f"{candidate.id}: {candidate.largura} × {candidate.altura} px, {candidate.angulo:.1f}°.")
+            return
         if self._drag is not None:
             index = self._drag[0]
             self._drag = None
@@ -645,10 +730,11 @@ class RoiPage(QWidget):
         self.resolution = resolution
         self.points.clear()
         self._drag = None
+        self._cancel_segment()
         self._clear_loupe()
         self.rois = [LedSelection.from_dict(roi.to_dict()) for roi in rois]
         self.canvas.set_image(image)
-        self.status.setText("Selecionar/mover: roda redimensiona a máscara. Ctrl+roda amplia a imagem; botão central arrasta. Ponto a ponto: feche no primeiro vértice; ESC cancela.")
+        self.status.setText("Segmento: clique e arraste do início ao fim. Selecionar/mover: roda redimensiona. Ctrl+roda amplia a imagem. ESC cancela o desenho.")
         self._refresh()
 
     def _refresh(self, selected=-1):
@@ -697,29 +783,14 @@ class RoiPage(QWidget):
             self.canvas.show_rois(self.rois, selected, self.points)
             self.status.setText(f"{len(self.points)} vértices. Clique perto do primeiro para fechar; ESC cancela.")
             return
-        if mode == 2:
-            if selected < 0:
-                self.status.setText("Selecione uma ROI na lista.")
-                return
-            roi = replace(self.rois[selected], centro_x=x, centro_y=y,
-                          centro_x_normalizado=None, centro_y_normalizado=None)
-        else:
-            roi = LedSelection(
-                self._next_id(), x, y, self.radius.value(),
-                tipo_roi="segmento" if mode == 1 else "circulo",
-                largura=self.width.value() if mode == 1 else None,
-                altura=self.height.value() if mode == 1 else None,
-                angulo=self.angle.value() if mode == 1 else 0,
-            )
+        if mode != 0:
+            return  # Segmento e mover pertencem exclusivamente ao gesto de arraste.
+        roi = LedSelection(self._next_id(), x, y, self.radius.value())
         if not roi_dentro_imagem(roi, *self.resolution):
             self.status.setText("ROI fora dos limites da imagem.")
             return
-        if mode == 2:
-            self.rois[selected] = roi
-        else:
-            self.rois.append(roi)
-            selected = len(self.rois) - 1
-        self._refresh(selected)
+        self.rois.append(roi)
+        self._refresh(len(self.rois)-1)
 
     def _cancel_points(self, *_):
         self.points.clear()
@@ -747,6 +818,9 @@ class RoiPage(QWidget):
             self._refresh(min(index, len(self.rois) - 1))
 
     def _apply(self):
+        if self._segment_start is not None:
+            self.status.setText("Conclua ou cancele o arraste antes de aplicar.")
+            return
         if self.points:
             self.status.setText("Feche ou cancele o segmento livre antes de aplicar.")
             return

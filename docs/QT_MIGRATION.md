@@ -211,6 +211,17 @@ Reteste automatizado e físico pendentes.
   auxiliares ocupam espaço restante.
 - Sem mudança nos motores ou regras F2/F3; testes e reteste físico pendentes.
 
+### Paridade do segmento por arraste
+
+O modo Segmento Qt reutiliza `criar_segmento_por_arrasto` do editor legado:
+pressão fixa o início, movimento calcula centro, comprimento e ângulo em
+coordenadas originais, soltura confirma apenas geometria dentro do frame.
+Espessura ajustável; comprimento e ângulo exibidos como leitura. Uma única
+máscara temporária é atualizada durante o gesto, também visível na lupa.
+ESC, mudança de ferramenta e reinício descartam o desenho pendente.
+Mantém fallback legado de segmento padrão em arrastes abaixo do comprimento
+mínimo. Nenhum algoritmo de inspeção é alterado. Reteste físico pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

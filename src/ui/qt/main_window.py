@@ -478,7 +478,7 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
 
     def _escape_dashboard(self):
-        if self.pages.currentWidget() is self.roi_page and self.roi_page.cancel_pending_vertices():
+        if self.pages.currentWidget() is self.roi_page and self.roi_page.cancel_pending_drawing():
             return
         if self.isFullScreen():
             self.showMaximized()

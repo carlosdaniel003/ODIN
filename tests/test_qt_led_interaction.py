@@ -148,6 +148,76 @@ class QtInteractionTests(unittest.TestCase):
         page.loupe_zoom.setValue(8)
         self.assertNotEqual(before, page.loupe.pixmap().toImage())
 
+    def test_segment_drag_matches_legacy_in_original_coordinates(self):
+        import numpy as np
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+        from src.platform.segment_display_roi_editor import criar_segmento_por_arrasto
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        page = RoiPage()
+        self.addCleanup(page.close)
+        page.resize(1200, 800)
+        page.show()
+        self.app.processEvents()
+        page.start(qimage_from_bgr(np.zeros((240, 320, 3), dtype=np.uint8)), (320,240), [])
+        self.app.processEvents()
+        page.mode.setCurrentIndex(1)
+        self.assertTrue(page.canvas.drag_enabled)
+        self.assertFalse(page.canvas.resize_enabled)
+        for start, end in [((60,60),(160,60)), ((220,40),(220,150)), ((60,110),(140,190))]:
+            page._drag_start(*start)
+            page._drag_move(*end)
+            preview = page.canvas._segment_preview_item
+            self.assertIsNotNone(preview)
+            page._drag_move(*end)
+            self.assertIs(preview, page.canvas._segment_preview_item)
+            candidate = criar_segmento_por_arrasto(*start, *end, page.height.value(), page._next_id())
+            page._drag_end()
+            self.assertIsNone(page.canvas._segment_preview_item)
+            self.assertEqual(candidate.to_dict(), page.rois[-1].to_dict())
+        self.assertEqual(3, len(page.rois))
+        # Test actual mouse dispatch after zoom; coordinates are mapped by Qt.
+        page.canvas._zoom = 1.5
+        page.canvas._fit()
+        page.canvas.centerOn(QPointF(160,120))
+        viewport = page.canvas.viewport()
+        first = page.canvas.mapFromScene(QPointF(100,100))
+        last = page.canvas.mapFromScene(QPointF(140,140))
+        self.assertTrue(viewport.rect().contains(first))
+        self.assertTrue(viewport.rect().contains(last))
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=first)
+        QTest.mouseMove(viewport, last)
+        QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=last)
+        self.assertEqual(4, len(page.rois))
+        self.assertAlmostEqual(45, page.rois[-1].angulo, delta=2)
+        self.assertAlmostEqual(57, page.rois[-1].largura, delta=2)
+
+    def test_segment_cancel_and_outside_frame_never_commit(self):
+        import numpy as np
+        from src.ui.qt.engineering_pages import RoiPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        page = RoiPage()
+        self.addCleanup(page.close)
+        page.start(qimage_from_bgr(np.zeros((120,160,3), dtype=np.uint8)), (160,120), [])
+        page.mode.setCurrentIndex(1)
+        page._drag_start(30,30)
+        page._drag_move(100,70)
+        self.assertTrue(page.cancel_pending_drawing())
+        page._drag_end()
+        self.assertEqual([], page.rois)
+        self.assertIsNone(page.canvas._segment_preview_item)
+        page._drag_start(40,40)
+        page._drag_move(200,100)
+        page._drag_end()
+        self.assertEqual([], page.rois)
+        page._drag_start(30,30)
+        page._drag_move(80,80)
+        page.mode.setCurrentIndex(0)
+        page._drag_end()
+        self.assertEqual([], page.rois)
+        self.assertIsNone(page.canvas._segment_preview_item)
+
     def test_camera_startup_preference_and_ambiguity(self):
         from src.ui.qt.camera_controller import preferred_camera_index
         self.assertEqual(0, preferred_camera_index({0: None}, "linux"))
