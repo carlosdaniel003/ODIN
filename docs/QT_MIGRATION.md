@@ -688,6 +688,24 @@ ciclo, calibração ou cores semânticas do painel de inspeção.
 CI anterior Qt aprovada Windows/Linux (48834141383); novos testes
 de digitação, precisão, persistência e renderização pendentes.
 
+### Salvamento direto de LEDs e entrada F2 com câmera ativa
+
+Relato físico Ubuntu 24.04: F2 sem LEDs, após edição aviso de câmera
+não iniciada apesar de captura visível. O editor antes aplicava somente
+ao rascunho, e open_f2 podia chamar resume_live(), limpar _frame e
+falhar no guard do cache de apresentação. Salvar neste projeto agora
+valida e grava a geometria explicitamente pelo repositório canônico,
+sem alterar a sessão antes da publicação; exige projeto carregado e
+resolução compatível. Preserva referências, contorno e matrizes F2
+conhecidas na mesma base, e mantém bloqueio de metadados desconhecidos.
+Não confunde máscaras ocultas no dashboard com lista vazia do editor.
+F2 consulta o snapshot do serviço canônico; se a câmera está iniciada
+mas ainda não entregou frame válido, aguarda o próximo sinal existente
+e tenta a preparação uma vez. Câmera parada e parâmetros incompletos
+continuam bloqueando julgamento. Sem novo timer, thread, captura ou
+regra de classificação. Testes de persistência, rollback e entrada
+após resume_live adicionados. Reteste físico pendente.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

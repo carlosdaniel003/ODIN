@@ -204,14 +204,23 @@ class EngineeringSession:
             raise ValueError("Não foi possível criar o projeto.")
         return self.read_project(name)
 
-    def save_project(self, name, *, new=False):
+    def save_project_rois(self, rois, resolution):
+        """Save an explicit editor transaction to the loaded project."""
+        if not self.draft.name:
+            raise ValueError("Crie ou carregue um projeto antes de salvar os LEDs.")
+        if self.draft.resolution is not None and self.draft.resolution != resolution:
+            raise ValueError("A resolução das máscaras não corresponde à do projeto.")
+        return self.save_project(self.draft.name, editor_geometry=(rois, resolution))
+
+    def save_project(self, name, *, new=False, editor_geometry=None):
         """Grava somente após ação explícita, sem sobrescrever calibrações avançadas."""
         name = normalizar_nome_projeto_led(name)
         if not name:
             raise ValueError("Informe o nome do projeto.")
-        if not self.draft.rois or self.draft.resolution is None:
+        rois, resolution = editor_geometry if editor_geometry is not None else (self.draft.rois, self.draft.resolution)
+        if not rois or resolution is None:
             raise ValueError("Selecione ao menos uma ROI em uma imagem válida.")
-        validate_geometry(self.draft.rois, self.draft.resolution)
+        validate_geometry(rois, resolution)
         cfg = self._strict_config()
         exists = name in self.projects()
         if new:
@@ -223,12 +232,17 @@ class EngineeringSession:
             stored = self.read_project(name)
             if self._signature(stored) != self._loaded_geometry:
                 raise ValueError("O projeto foi alterado desde a leitura. Recarregue antes de salvar.")
-            if stored.resolution and stored.resolution != self.draft.resolution:
+            if stored.resolution and stored.resolution != resolution:
                 raise ValueError("Não é permitido alterar a resolução mestre neste editor.")
             raw = self._raw_project(cfg, name)
+            if editor_geometry is not None and stored.resolution == resolution:
+                # Contour and orientation matrices describe the board, not the
+                # masks. The canonical repository preserves these fields.
+                known_f2 = {F2_BOARD_PRESENCE_KEY, F2_BOARD_SHAPE_KEY, F2_TRACKING_ORIENTATION_KEY}
+                raw = {key: value for key, value in raw.items() if key not in known_f2}
             if _has_advanced_project_metadata(raw):
-                raise ValueError("Projeto com metadados avançados F2. Use Salvar como novo.")
-        self.repository.salvar_leds_fixos(self.draft.rois, *self.draft.resolution,
+                raise ValueError("Projeto com metadados avançados não suportados por este editor.")
+        self.repository.salvar_leds_fixos(rois, *resolution,
                                          projeto=name, sincronizar_referencias=True)
         self.use_project(self.read_project(name))
         return self.draft

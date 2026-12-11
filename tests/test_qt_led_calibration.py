@@ -57,6 +57,51 @@ class F2QtCalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.cal.save_orientation("orientation_90", matrix, points, orientation["image_path"], stamp)
 
+    def test_save_led_editor_preserves_calibration_and_reloads_project(self):
+        from src.models.led_selection import LedSelection
+        from src.ui.qt.engineering import EngineeringSession
+        from src.ui.qt.main_window import MainWindow, qimage_from_bgr
+        from src.platform.f2_tracking_orientation_references import referencia_orientacao_calibrada
+        photo = self.cal.save_photo("board_on",self.frame)
+        self.cal.save_shape("board_on",self.outline,photo["image_path"])
+        orientation = self.cal.save_photo("orientation_90",self.frame)
+        matrix,points,stamp = self.cal.orientation("orientation_90")
+        self.cal.save_orientation("orientation_90",matrix,points,orientation["image_path"],stamp)
+        before = self.repo.config_file.read_bytes()
+        old = self.session.draft
+        rois = [LedSelection("LED_001",61,61,5),LedSelection("LED_002",70,60,5)]
+        with patch.object(self.repo,"escrever_configuracao_atomica",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.session.save_project_rois(rois,(120,120))
+        self.assertIs(old,self.session.draft)
+        self.assertEqual(before,self.repo.config_file.read_bytes())
+        original = self.repo.carregar_configuracao_estrita()["led_projects"]["TESTE"]
+        # Exercise the actual Save button in a main window with isolated storage.
+        window = MainWindow()
+        def cleanup():
+            window.camera.state = "idle"
+            window._pool.waitForDone(5000)
+            self.app.processEvents()
+            window.close()
+        self.addCleanup(cleanup)
+        window.engineering = self.session
+        window._frame = self.frame
+        window.open_roi_editor()
+        self.assertEqual("Salvar neste projeto",window.roi_page.apply_button.text())
+        window.roi_page.rois = rois
+        with patch.object(window,"_request_technical_views"):
+            window.roi_page.apply_button.click()
+        self.assertIs(window.dashboard,window.pages.currentWidget())
+        restarted = EngineeringSession(self.repo)
+        restarted.restore_active_project()
+        self.assertEqual("TESTE",restarted.draft.name)
+        self.assertEqual(2,len(restarted.draft.rois))
+        current = self.repo.carregar_configuracao_estrita()["led_projects"]["TESTE"]
+        for key,value in original.items():
+            if key not in ("fixed_leds","updated_at"):
+                self.assertEqual(value,current[key],key)
+        self.assertTrue(referencia_orientacao_calibrada(self.cal.entries()["orientation_90"],stamp))
+
     def test_reject_incompatible_frame_and_preserve_original_on_failure(self):
         import numpy as np
         self.cal.save_photo("board_on", self.frame)

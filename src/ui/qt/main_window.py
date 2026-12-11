@@ -361,7 +361,7 @@ class MainWindow(QMainWindow):
         self.project_page.chosen.connect(self._project_chosen)
         self.project_page.saved.connect(self._project_saved)
         self.pages.addWidget(self.project_page)
-        self.roi_page = RoiPage()
+        self.roi_page = RoiPage(heading="SELECIONAR LEDs · PROJETO", apply_text="Salvar neste projeto")
         self.roi_page.back.connect(self._back_to_dashboard)
         self.roi_page.applied.connect(self._rois_applied)
         self.pages.addWidget(self.roi_page)
@@ -757,27 +757,43 @@ class MainWindow(QMainWindow):
             self._f2_leave_requested = True
             self.stop_f2_validation()
             return
+        self._f2_waiting_camera = False
         self.f2_page.leave()
         self._back_to_dashboard()
 
-    def start_f2_validation(self):
+    def start_f2_validation(self, frame=None):
         if self._f2_session is not None or self._job is not None:
             return
-        if self.pages.currentWidget() is not self.f2_page or self.camera.state != "live" or self._frame is None:
+        if self.pages.currentWidget() is not self.f2_page:
+            return
+        if self.camera.state != "live":
+            self._f2_waiting_camera = False
             self.f2_page.show_error("Selecione uma câmera conectada antes da validação.")
             return
+        # The dashboard frame may be cleared by resume_live() or a repaint.
+        # Ask the canonical capture service instead of treating that as a stop.
+        if frame is None:
+            frame = self._reference_camera_frame()
+        if frame is None or not getattr(frame, "size", 0):
+            self._f2_waiting_camera = True
+            self.f2_page.show_preparing("Aguardando frame válido da câmera conectada…")
+            return
+        self._f2_waiting_camera = False
         try:
             self.engineering.repository.carregar_configuracao_estrita()
             draft = self.engineering.draft
             if not draft.name or draft.resolution is None:
                 raise ValueError("Carregue um projeto salvo com resolução mestre.")
+            if not draft.rois:
+                raise ValueError("Selecione ao menos um LED e clique em Salvar neste projeto.")
             saved = self.engineering.read_project(draft.name)
             if self.engineering._signature(saved) != self.engineering._signature(draft):
                 raise ValueError("Salve as ROIs antes de iniciar a validação F2.")
             self.engineering.refresh_references()
-            inputs = self.engineering.analysis_inputs(self._frame)
+            inputs = self.engineering.analysis_inputs(frame)
         except Exception as exc:
             self.f2_page.show_error(str(exc))
+            self.log.appendPlainText("Preparação F2: " + str(exc))
             return
         self._f2_session = ValidationSession(
             self.engineering.repository, draft.name, inputs,
@@ -808,6 +824,7 @@ class MainWindow(QMainWindow):
 
     def _finish_f2_validation(self):
         self._f2_session = None
+        self._f2_waiting_camera = False
         self._f2_stop_requested = False
         self._f2_manual_pending = False
         self.f2_page.set_validation_active(False)
@@ -984,8 +1001,10 @@ class MainWindow(QMainWindow):
         if self._job is not None or self._frame is None:
             return
         try:
+            if not self.engineering.draft.name:
+                raise ValueError("Crie ou carregue um projeto antes de selecionar LEDs.")
             resolution = self.engineering.draft.validate_frame(self._frame)
-            self.roi_page.start(qimage_from_bgr(self._frame), resolution, self._visible_rois())
+            self.roi_page.start(qimage_from_bgr(self._frame), resolution, self.engineering.draft.rois)
         except Exception as exc:
             self.log.appendPlainText(str(exc))
             self.status.setText(str(exc))
@@ -994,15 +1013,13 @@ class MainWindow(QMainWindow):
 
     def _rois_applied(self, rois, resolution):
         try:
-            self.engineering.apply_rois(rois, resolution)
-        except ValueError as exc:
+            draft = self.engineering.save_project_rois(rois, resolution)
+        except Exception as exc:
             self.roi_page.status.setText(str(exc))
             return
-        self._selection_visible = bool(rois)
-        self._offline_views = None
-        self._reset_verdict()
-        self.log.appendPlainText(f"{len(rois)} ROIs aplicadas ao rascunho. Projeto salvo intacto.")
-        self._back_to_dashboard()
+        self.project_page._cache.clear()
+        self._project_saved(draft)
+        self.status.setText(f"{len(draft.rois)} LEDs salvos no projeto {draft.name}.")
 
     def _set_dashboard_verdict(self, state):
         self._dashboard_verdict = state
@@ -1171,6 +1188,7 @@ class MainWindow(QMainWindow):
     def _camera_state(self, state):
         if state in ("canceling", "stopping", "stop_error", "idle"):
             self._startup_f2_pending = False
+            self._f2_waiting_camera = False
         selecting = state in ("discovering", "handoff", "canceling")
         self.pages.setCurrentIndex(1 if selecting else 0)
         self.brand_status.setText("CÂMERA · CONECTANDO" if state == "live" else
@@ -1215,6 +1233,8 @@ class MainWindow(QMainWindow):
         if self.pages.currentWidget() is self.settings_page:
             self.settings_page.update_camera_snapshot(snapshot)
         if self.pages.currentWidget() is self.f2_page:
+            if self._f2_waiting_camera and snapshot.estado == "conectada" and snapshot.frame is not None:
+                self.start_f2_validation(snapshot.frame)
             if self._f2_session is None:
                 self.f2_page.update_live_snapshot(snapshot)
             else:

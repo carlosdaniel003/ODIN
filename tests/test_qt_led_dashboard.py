@@ -213,6 +213,60 @@ class DashboardParityTests(unittest.TestCase):
             self.assertEqual([True],completed)
         window._f2_session = None
 
+    def test_f2_uses_service_frame_after_dashboard_resume(self):
+        import numpy as np
+        from src.models.led_selection import LedSelection
+        from src.ui.qt.engineering import ProjectDraft
+        window = self.make_window()
+        frame = np.zeros((80,120,3), dtype=np.uint8)
+        draft = ProjectDraft("TESTE", (120,80), [LedSelection("LED_001",40,40,5)], {})
+        window.engineering.draft = draft
+        window.camera.state = "live"
+        window.camera.service = SimpleNamespace(obter_snapshot=lambda _: SimpleNamespace(
+            estado="conectada", frame=frame, frame_id=42))
+        window._frame = frame
+        window._frozen = True
+        inputs = (draft.rois, draft.resolution, {}, {}, False)
+        with patch.object(window.engineering.repository,"carregar_configuracao_estrita"), \
+             patch.object(window.engineering.repository,"obter_salvar_resultados_analise",return_value=False), \
+             patch.object(window.engineering,"read_project",return_value=draft), \
+             patch.object(window.engineering,"refresh_references"), \
+             patch.object(window.engineering,"analysis_inputs",return_value=inputs) as analyze, \
+             patch("src.ui.qt.main_window.carregar_analise_automatica_f2",return_value=True), \
+             patch("src.ui.qt.main_window.carregar_rastreamento_automatico_f2",return_value=True), \
+             patch("src.ui.qt.main_window.ValidationSession",return_value=object()) as session:
+            window.open_f2()
+            self.assertIsNone(window._frame)
+            self.assertIs(window.f2_page,window.pages.currentWidget())
+            self.assertIsNotNone(window._f2_session)
+            np.testing.assert_array_equal(frame,analyze.call_args.args[0])
+            session.assert_called_once()
+        window._f2_session = None
+
+    def test_f2_waits_for_valid_frame_then_retries_once(self):
+        import numpy as np
+        from src.models.led_selection import LedSelection
+        from src.ui.qt.engineering import ProjectDraft
+        window = self.make_window()
+        window.camera.state = "live"
+        window.engineering.draft = ProjectDraft("TESTE",(120,80),[LedSelection("LED_001",40,40,5)],{})
+        window.pages.setCurrentWidget(window.f2_page)
+        with patch.object(window,"_reference_camera_frame",return_value=None):
+            window.start_f2_validation()
+        self.assertTrue(window._f2_waiting_camera)
+        snap = SimpleNamespace(estado="conectada", mensagem="ok", frame=np.zeros((80,120,3),dtype=np.uint8),
+                               frame_id=1,resolucao=(120,80),fps_real=None,formato_real=None)
+        def start(frame):
+            window._f2_waiting_camera = False
+            window._f2_session = object()
+        with patch.object(window,"start_f2_validation",side_effect=start) as begin, \
+             patch.object(window,"_submit_f2_frame") as submit:
+            window._camera_snapshot(snap)
+            window._camera_snapshot(snap)
+            begin.assert_called_once_with(snap.frame)
+            self.assertEqual(2,submit.call_count)
+        window._f2_session = None
+
     def test_startup_without_project_or_cancel_does_not_enter_f2(self):
         import numpy as np
         from src.ui.qt.engineering import ProjectDraft
