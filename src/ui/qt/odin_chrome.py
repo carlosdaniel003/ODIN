@@ -16,9 +16,9 @@ class BrandTitle(QLabel):
         x = float(rect.left() + 2)
         y = float(rect.center().y() + (metrics.ascent() - metrics.descent()) / 2)
         prefix = "ODIN - "
-        painter.setPen(QColor("#f1f7fb"))
+        painter.setPen(QColor("#FFF8F6"))
         painter.drawText(QPointF(x, y), prefix)
-        painter.setPen(QColor("#39d0f4"))
+        painter.setPen(QColor("#FF5A48"))
         painter.drawText(QPointF(x + metrics.horizontalAdvance(prefix), y), "LED")
         painter.end()
 
@@ -50,11 +50,11 @@ class HeaderTrace(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for y, end, color in ((.76, .83, "#20546b"), (.44, .95, "#2b88a4")):
+        for y, end, color in ((.76, .83, "#853027"), (.44, .95, "#CB3428")):
             points = ((.07, y), (.40, y), (.50, y-.24), (end, y-.24))
             painter.setPen(QPen(QColor(color), 1))
             for a, b in zip(points, points[1:]):
                 painter.drawLine(QPointF(a[0]*w, a[1]*h), QPointF(b[0]*w, b[1]*h))
-            painter.setPen(QPen(QColor("#38d6fa"), 4))
+            painter.setPen(QPen(QColor("#FF6A50"), 4))
             painter.drawPoint(QPointF(end*w, (y-.24)*h))
         painter.end()

@@ -402,7 +402,7 @@ class RoiCanvas(QGraphicsView):
         super().__init__()
         self.setScene(QGraphicsScene(self))
         self.setMinimumSize(200, 180)
-        self.setBackgroundBrush(QColor("#02070c"))
+        self.setBackgroundBrush(QColor("#090506"))
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self._zoom = 1.0
@@ -605,7 +605,7 @@ class RoiCanvas(QGraphicsView):
             painter = QPainter(pixmap)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(QPen(QColor("#FACC15"), 1.5))
-            painter.setBrush(QColor("#0B1728"))
+            painter.setBrush(QColor("#220B0D"))
             painter.drawEllipse(QRectF(1, 1, 28, 28))
             painter.drawPixmap(5, 5, odin_icon("refresh", 20, accent="#FACC15").pixmap(20, 20))
             painter.end()
@@ -854,7 +854,7 @@ class RoiPage(QWidget):
         scale = float(self.loupe_zoom.value())
         margin = 95 / scale
         shown = QPixmap(190, 190)
-        shown.fill(QColor("#02070c"))
+        shown.fill(QColor("#090506"))
         painter = QPainter(shown)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         left, top = x + .5 - margin, y + .5 - margin

@@ -99,6 +99,20 @@ class DashboardParityTests(unittest.TestCase):
         self.assertIs(frame, window._frame)
         self.wait_aux(window)
 
+    def test_red_brand_palette_preserves_operator_result_colors(self):
+        from PySide6.QtGui import QIcon
+        from src.ui.qt.odin_theme import STYLES, odin_icon, f2_result_panel_style
+        self.assertIn("background: #0C0607; color: #FFF4F2", STYLES)
+        self.assertIn("border: 2px solid #FF5A48", STYLES)
+        self.assertNotIn("#43c7ef", STYLES.lower())
+        icon = odin_icon("mark", 24).pixmap(24, 24, QIcon.Mode.Normal).toImage()
+        pixels = [icon.pixelColor(x, y) for x in range(icon.width())
+                  for y in range(icon.height())]
+        self.assertTrue(any(p.alpha() > 200 and p.red() > 220
+                            and p.green() < 110 and p.blue() < 100 for p in pixels))
+        for state, color in (("NA", "#505862"), ("OK", "#15803D"), ("NG", "#B91C1C")):
+            self.assertIn(f"background-color: {color}", f2_result_panel_style(state))
+
     def test_verdict_strip_and_compact_log(self):
         window = self.make_window()
         self.assertEqual("NO AGUARDO", window.verdict.text())

@@ -504,6 +504,19 @@ pixels reais do fundo em três posições, evidência, contadores e retorno
 ao aguardo após retirada. CI Qt anterior aprovada nos dois sistemas
 (48805388734); novo gate e validação visual física pendentes.
 
+### Identidade rubra ODIN - LED
+
+Tema Qt inspirado na referência visual de Tron: Ares: superfícies preto
+avermelhadas, gradientes rubros, bordas, ícones e cabeçalho em vermelho
+incandescente, texto de alto contraste. Mantém dimensões, layout e
+interações; apenas cores da apresentação. As cores semânticas de
+julgamento (cinza/verde/vermelho), máscaras, alertas, pontos de seleção
+e réguas de precisão não são substituídas pelo tema. Sem alteração no
+Tk/F3 legado, pixels de câmera, algoritmos ou persistência. Teste verifica
+a paleta, ícone real renderizado e as cores semafóricas preservadas.
+CI anterior do painel F2 aprovada em Windows/Linux (48807468190).
+Novo gate e validação visual no equipamento pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

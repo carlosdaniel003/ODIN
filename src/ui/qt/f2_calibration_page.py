@@ -476,7 +476,7 @@ class F2CalibrationPage(QWidget):
         a, b = max(0,left), max(0,top)
         c, d = min(source.width(),left+2*margin), min(source.height(),top+2*margin)
         shown = QPixmap(190,190)
-        shown.fill(QColor("#02070c"))
+        shown.fill(QColor("#090506"))
         painter = QPainter(shown)
         if c>a and d>b:
             painter.drawPixmap(QRectF((a-left)*zoom,(b-top)*zoom,(c-a)*zoom,(d-b)*zoom),
