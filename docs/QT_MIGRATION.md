@@ -385,6 +385,23 @@ a imagem original a partir do crop. Ampliação das galerias em fullscreen.
 Contorno, orientações e atalhos de calibração ficam para etapas seguintes.
 CI e reteste físico pendentes.
 
+### Referências — presença e contorno (etapa 2)
+
+Cards de presença e contorno permitem captura direta do snapshot real,
+importação, ampliação e remoção da fotografia (X). Ligada e desligada
+usam o mesmo contorno canônico por projeto, sem duplicar geometria.
+Remover uma fotografia não remove o contorno nem apaga arquivos anteriores.
+Suporte vazio não oferece desenho e não recebe guias. A página canônica
+abre o contorno existente para edição ou permite iniciar novo desenho:
+clique no primeiro vértice/Fechar contorno, escolha Todos os vértices ou um
+vértice, arraste ou mova com setas de 1 px em coordenadas da foto. Lupa
+2–8× sob cursor e zoom/pan do canvas existentes; nenhum timer adicional.
+Validação de limites e persistência atômica mantidas. Salvar novo contorno
+invalida calibrações angulares conforme contrato original. Sem mudanças
+de julgamento. Etapa 3 (edição das orientações) não iniciada.
+CI da etapa 1 aprovada em Windows/Linux (48783365215); CI e reteste físico
+da etapa 2 pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

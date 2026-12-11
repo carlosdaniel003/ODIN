@@ -376,6 +376,7 @@ class MainWindow(QMainWindow):
         self.calibration_page = F2CalibrationPage(self.engineering, qimage_from_bgr, self._reference_camera_frame)
         self.calibration_page.back.connect(self.open_settings)
         self.settings_page.calibration.connect(self.open_calibration)
+        self.settings_page.draw_board.connect(lambda slot: self.open_calibration(slot, draw=True))
         self.pages.addWidget(self.calibration_page)
         self.f2_page = F2OperationPage(ImageCard, qimage_from_bgr)
         self.f2_page.back.connect(self.close_f2)
@@ -771,13 +772,15 @@ class MainWindow(QMainWindow):
             return
         self.pages.setCurrentWidget(self.settings_page)
 
-    def open_calibration(self, slot=None):
+    def open_calibration(self, slot=None, *, draw=False):
         try:
             self.calibration_page.start(self._frame, slot)
         except Exception as exc:
             self.settings_page.status.setText(str(exc))
             return
         self.pages.setCurrentWidget(self.calibration_page)
+        if draw:
+            self.calibration_page._draw_shape()
 
     def open_roi_editor(self):
         if self._job is not None or self._frame is None:

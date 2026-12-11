@@ -619,7 +619,7 @@ class RoiCanvas(QGraphicsView):
             self._rotation_handle.setCursor(Qt.CursorShape.OpenHandCursor)
         self._position_rotation_handle()
 
-    def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1, color_override=None):
+    def show_rois(self, rois, selected=-1, draft_points=(), *, number_points=False, selected_vertex=-1, color_override=None, closed=False):
         for item in self._overlays:
             self.scene().removeItem(item)
         self._overlays.clear()
@@ -653,6 +653,8 @@ class RoiCanvas(QGraphicsView):
                 self._overlays.append(marker)
         for a, b in zip(draft_points, draft_points[1:]):
             self._overlays.append(self.scene().addLine(*a, *b, pen))
+        if closed and len(draft_points) >= 3:
+            self._overlays.append(self.scene().addLine(*draft_points[-1], *draft_points[0], pen))
 
 
 class RoiModeBar(QWidget):

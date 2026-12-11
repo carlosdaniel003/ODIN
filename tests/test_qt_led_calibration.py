@@ -221,6 +221,71 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.session.move_reference_scope("on", "global", 0)
         self.assertEqual("project", self.session.draft.references["on"][0]["scope"])
 
+    def test_presence_cards_capture_remove_and_shared_outline(self):
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from PySide6.QtWidgets import QMessageBox
+        page = SettingsPage(self.session, lambda: self.frame, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(self.frame, qimage_from_bgr(self.frame), False)
+        page._capture_board_photo("board_on")
+        on = self.cal.entries()["board_on"]
+        self.cal.save_shape("board_on", self.outline, on["image_path"])
+        page._capture_board_photo("board_off")
+        page.board_cards["empty_support"].action.click()
+        shape, stamp = self.cal.shape()
+        self.assertIsNotNone(shape)
+        self.assertEqual(1, len(self.session.draft.rois))
+        self.assertTrue(page.board_cards["board_off"].remove.isEnabled())
+        self.assertEqual([], list(page.board_cards["empty_support"].guides))
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page.board_cards["board_on"].remove.click()
+        self.assertFalse(self.cal.entries()["board_on"].get("image_path"))
+        self.assertEqual(stamp, self.cal.shape()[1])
+        self.assertEqual("board_off", page.contour_slot)
+
+    def test_outline_close_move_keyboard_and_reuse(self):
+        from src.ui.qt.f2_calibration_page import F2CalibrationPage
+        from src.ui.qt.main_window import qimage_from_bgr
+        from PySide6.QtWidgets import QMessageBox
+        self.cal.save_photo("board_on", self.frame)
+        self.cal.save_photo("board_off", self.frame)
+        page = F2CalibrationPage(self.session, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.resize(1000,700)
+        page.show()
+        self.app.processEvents()
+        page.start(self.frame, "board_on")
+        page._draw_shape()
+        for x,y in self.outline:
+            page._click(x,y)
+        page._click(*self.outline[0])
+        self.assertTrue(page.shape_closed)
+        self.assertEqual(4,len(page.points))
+        page._nudge_shape(1,0)
+        self.assertEqual([(x+1,y) for x,y in self.outline],page.points)
+        page.shape_vertex.setCurrentIndex(1)
+        page._shape_shortcuts[2].activated.emit()
+        self.assertEqual((31,39),page.points[0])
+        page._drag_start(31,39)
+        page._drag_move(32,39)
+        page._drag_end()
+        self.assertEqual((32,39),page.points[0])
+        before = list(page.points)
+        page._nudge_shape(-1000,0)
+        self.assertEqual(before,page.points)
+        page._update_loupe(32,39)
+        self.assertFalse(page.loupe.pixmap().isNull())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            page._save_shape()
+        page.start(self.frame,"board_off")
+        page._draw_shape()
+        self.assertTrue(page.shape_closed)
+        self.assertEqual(before,page.points)
+        page.start(self.frame,"empty_support")
+        self.assertTrue(page.shape_controls.isHidden())
+        self.assertFalse(page.drawing)
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

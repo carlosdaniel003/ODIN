@@ -29,6 +29,7 @@ class SettingsPage(QWidget):
     back = Signal()
     changed = Signal()
     calibration = Signal(str)
+    draw_board = Signal(str)
 
     def __init__(self, session, frame_provider=None, image_converter=None, camera_controller=None):
         super().__init__()
@@ -100,20 +101,29 @@ class SettingsPage(QWidget):
         self.project_card.layout().addWidget(import_project)
         self.contour_card = ReferenceCard("Contorno canônico · 0°", "Editar contorno")
         self.contour_slot = "board_on"
-        self.contour_card.clicked.connect(lambda: self.calibration.emit(self.contour_slot))
+        self.contour_card.clicked.connect(lambda: self.draw_board.emit(self.contour_slot))
+        self._presence_actions(self.contour_card, lambda: self.contour_slot)
         summary = QHBoxLayout()
         summary.addWidget(self.project_card, 1)
         summary.addWidget(self.contour_card, 1)
         layout.addLayout(summary)
         for heading, slots, titles in (
-            ("PRESENÇA DA PLACA", F2_BOARD_REF_SLOTS, ("Placa acesa", "Placa apagada", "Suporte vazio")),
+            ("PRESENÇA DA PLACA", F2_BOARD_REF_SLOTS, ("Placa fixa ligada", "Placa fixa desligada", "Placa fora do suporte")),
             ("ORIENTAÇÕES REAIS DA PLACA", F2_ORIENTATION_SLOTS, ("90°", "180°", "270°")),
         ):
             layout.addWidget(QLabel(heading))
             cards = QHBoxLayout()
             for slot, title in zip(slots, titles):
-                card = ReferenceCard(title, "Abrir referência")
-                card.clicked.connect(lambda slot=slot: self.calibration.emit(slot))
+                if slot in F2_BOARD_REF_SLOTS:
+                    card = ReferenceCard(title, "Capturar frame" if slot == "empty_support" else "Desenhar placa")
+                    if slot == "empty_support":
+                        card.clicked.connect(lambda slot=slot: self._capture_board_photo(slot))
+                    else:
+                        card.clicked.connect(lambda slot=slot: self.draw_board.emit(slot))
+                    self._presence_actions(card, lambda slot=slot: slot, capture=slot != "empty_support")
+                else:
+                    card = ReferenceCard(title, "Abrir referência")
+                    card.clicked.connect(lambda slot=slot: self.calibration.emit(slot))
                 self.board_cards[slot] = card
                 cards.addWidget(card, 1)
             layout.addLayout(cards)
@@ -177,6 +187,49 @@ class SettingsPage(QWidget):
         form.addWidget(self.remove)
         form.addStretch(1)
         layout.addLayout(row)
+
+    def _presence_actions(self, card, slot_provider, *, capture=True):
+        if capture:
+            button = QPushButton("Capturar frame")
+            button.clicked.connect(lambda checked=False: self._capture_board_photo(slot_provider()))
+            card.layout().addWidget(button)
+        button = QPushButton("Carregar imagem")
+        button.clicked.connect(lambda checked=False: self._import_board_photo(slot_provider()))
+        card.layout().addWidget(button)
+        card.removed.connect(lambda: self._remove_board_photo(slot_provider()))
+
+    def _capture_board_photo(self, slot):
+        try:
+            self._save_board_photo(slot, self._latest_frame())
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _import_board_photo(self, slot):
+        try:
+            frame = self._choose_image()
+            if frame is not None:
+                self._save_board_photo(slot, frame)
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _save_board_photo(self, slot, frame):
+        self.f2_calibration.save_photo(slot, frame)
+        self.refresh_board_gallery()
+        self.changed.emit()
+        self.status.setText("Fotografia de presença atualizada. Contorno compartilhado preservado.")
+
+    def _remove_board_photo(self, slot):
+        if QMessageBox.question(self, "Remover fotografia",
+                                "Remover esta foto de referência? O contorno compartilhado e os arquivos anteriores serão preservados."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.f2_calibration.remove_photo(slot)
+            self.refresh_board_gallery()
+            self.changed.emit()
+            self.status.setText("Fotografia removida.")
+        except Exception as exc:
+            self.status.setText(str(exc))
 
     def _build_camera(self):
         layout = QVBoxLayout(self.camera_section)
@@ -425,8 +478,10 @@ class SettingsPage(QWidget):
         self.contour_slot = "board_on"
         self.project_card.set_photo(None, "Não cadastrada")
         self.contour_card.set_photo(None, "Contorno não cadastrado")
+        self.contour_card.remove.hide()
         for card in self.board_cards.values():
             card.set_photo(None, "Não cadastrada")
+            card.remove.hide()
         try:
             if draft.name:
                 saved = self.session.read_project(draft.name)
@@ -456,10 +511,14 @@ class SettingsPage(QWidget):
                 elif slot != "empty_support":
                     guides = ([shape] if shape else []) + saved.rois
                 card.set_photo(path, status, rois=guides, resolution=saved.resolution)
-            self.contour_slot = "board_on" if entries.get("board_on", {}).get("image_path") else "board_off"
+                if slot in F2_BOARD_REF_SLOTS:
+                    card.remove.show()
+            self.contour_slot = ("board_off" if not entries.get("board_on", {}).get("image_path")
+                                 and entries.get("board_off", {}).get("image_path") else "board_on")
             path = entries.get(self.contour_slot, {}).get("image_path")
-            self.contour_card.set_photo(path, "Contorno cadastrado" if shape else "Contorno não cadastrado",
+            self.contour_card.set_photo(path, "Contorno compartilhado · 0°" if shape else "Contorno não cadastrado",
                                         rois=[shape] if shape else [], resolution=saved.resolution)
+            self.contour_card.remove.setVisible(bool(path))
         except Exception as exc:
             self.gallery_notice.setText(str(exc))
 

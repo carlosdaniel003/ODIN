@@ -1,14 +1,16 @@
 """Internal engineering page for F2 presence, board outline and angular calibration."""
 from __future__ import annotations
 
+import math
+import time
 import cv2
 import numpy as np
 
-from PySide6.QtCore import Signal, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import Signal, Qt, QPointF, QRectF
+from PySide6.QtGui import QKeySequence, QShortcut, QPainter, QPen, QColor, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
-    QLabel, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QLabel, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget, QSpinBox,
 )
 
 from src.infra.image_io import carregar_imagem_opencv
@@ -21,7 +23,9 @@ from src.platform.f2_tracking_orientation_references import (
 from src.ui.qt.engineering_pages import RoiCanvas, page_heading
 from src.ui.qt.dashboard_widgets import ImageViewer, paint_guides
 from PySide6.QtGui import QPixmap
-from src.ui.qt.f2_calibration import F2Calibration
+from src.ui.qt.f2_calibration import F2Calibration, points_of
+from src.platform.freeform_segment_roi import criar_segmento_livre_por_pontos, FECHAR_SEGMENTO_DISTANCIA_CANVAS_PX
+from src.core.roi_geometry import roi_dentro_imagem
 
 
 class F2CalibrationPage(QWidget):
@@ -42,17 +46,28 @@ class F2CalibrationPage(QWidget):
         self.matrix = None
         self.points = []
         self.drawing = False
+        self.shape_closed = False
+        self.shape_drag = None
+        self._last_loupe = None
         layout = QVBoxLayout(self)
         page_heading(layout, "CALIBRAÇÃO F2 · ENGENHARIA", self._leave)
         row = QHBoxLayout()
         self.canvas = RoiCanvas()
         self.canvas.image_clicked.connect(self._click)
+        self.canvas.image_hovered.connect(self._update_loupe)
+        self.canvas.image_left.connect(self._clear_loupe)
         self.canvas.drag_started.connect(self._drag_start)
         self.canvas.drag_moved.connect(self._drag_move)
         self.canvas.drag_finished.connect(self._drag_end)
         undo = QShortcut(QKeySequence("Ctrl+Z"), self)
         undo.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         undo.activated.connect(self._undo_point)
+        self._shape_shortcuts = []
+        for key, dx, dy in (("Left",-1,0), ("Right",1,0), ("Up",0,-1), ("Down",0,1)):
+            shortcut = QShortcut(QKeySequence(key), self.canvas)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda dx=dx, dy=dy: self._nudge_shape(dx, dy))
+            self._shape_shortcuts.append(shortcut)
         row.addWidget(self.canvas, 3)
         side = QFrame()
         side.setObjectName("toolbarCard")
@@ -61,7 +76,7 @@ class F2CalibrationPage(QWidget):
         self.title.setWordWrap(True)
         controls.addWidget(self.title)
         self.slot = QComboBox()
-        for slot, label in zip(F2_BOARD_REF_SLOTS, ["Placa acesa", "Placa apagada", "Suporte vazio"]):
+        for slot, label in zip(F2_BOARD_REF_SLOTS, ["Placa fixa ligada", "Placa fixa desligada", "Placa fora do suporte"]):
             self.slot.addItem(label, slot)
         for slot, label in zip(F2_ORIENTATION_SLOTS, ["Orientação 90°", "Orientação 180°", "Orientação 270°"]):
             self.slot.addItem(label, slot)
@@ -76,11 +91,32 @@ class F2CalibrationPage(QWidget):
         self._button(controls, "Ajustar zoom", self.canvas.reset_zoom)
         self._button(controls, "Importar foto", self._import_file)
         self._button(controls, "Salvar foto neste slot", self._save_photo)
-        self._button(controls, "Remover foto do slot", self._remove_photo)
-        self._button(controls, "Redesenhar contorno canônico", self._draw_shape)
-        self._button(controls, "Desfazer último vértice", self._undo_point)
-        self._button(controls, "Salvar contorno fechado", self._save_shape)
-        self._button(controls, "Cancelar desenho / recarregar", self._load_saved)
+        self._button(controls, "× Remover foto do slot", self._remove_photo)
+        self.shape_controls = QFrame()
+        shape_layout = QVBoxLayout(self.shape_controls)
+        shape_layout.setContentsMargins(0, 0, 0, 0)
+        self._button(shape_layout, "Desenhar / editar placa", self._draw_shape)
+        self._button(shape_layout, "Novo contorno ponto a ponto", self._new_shape)
+        self._button(shape_layout, "Desfazer último vértice", self._undo_point)
+        self._button(shape_layout, "Fechar contorno", self._close_shape)
+        self.shape_vertex = QComboBox()
+        self.shape_vertex.addItem("Todos os vértices", -1)
+        self.shape_vertex.currentIndexChanged.connect(self._shape_selection_changed)
+        shape_layout.addWidget(self.shape_vertex)
+        self.loupe = QLabel("Lupa de precisão")
+        self.loupe.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.loupe.setFixedSize(190,190)
+        self.loupe.setObjectName("image")
+        shape_layout.addWidget(self.loupe, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.loupe_zoom = QSpinBox()
+        self.loupe_zoom.setRange(2,8)
+        self.loupe_zoom.setValue(4)
+        self.loupe_zoom.setSuffix("×")
+        self.loupe_zoom.valueChanged.connect(self._refresh_loupe)
+        shape_layout.addWidget(self.loupe_zoom)
+        self._button(shape_layout, "Salvar contorno fechado", self._save_shape)
+        self._button(shape_layout, "Cancelar desenho / recarregar", self._load_saved)
+        controls.addWidget(self.shape_controls)
         self.adjustments = QFrame()
         form_layout = QVBoxLayout(self.adjustments)
         form = QFormLayout()
@@ -150,6 +186,9 @@ class F2CalibrationPage(QWidget):
         self.stamp = None
         self.points = []
         self.drawing = False
+        self.shape_closed = False
+        self.shape_drag = None
+        self._clear_loupe()
         self.canvas.drag_enabled = False
         self._drag_end()
         self.canvas.clear_image()
@@ -163,6 +202,7 @@ class F2CalibrationPage(QWidget):
     def _load_saved(self, *_):
         self._reset()
         slot = self.slot.currentData()
+        self.shape_controls.setVisible(slot in F2_BOARD_SHAPE_ALLOWED_SLOTS)
         try:
             entries = self.calibration.entries()
             entry = entries.get(slot, {})
@@ -191,7 +231,7 @@ class F2CalibrationPage(QWidget):
                 shape, _ = self.calibration.shape()
                 _, _, saved = self.calibration.context()
                 self.canvas.show_rois(([shape] if shape else []) + saved.rois)
-                self.status.setText("Use Redesenhar contorno para editar o polígono canônico.")
+                self.status.setText("Use Desenhar / editar placa. O contorno é compartilhado entre ligada e desligada.")
             else:
                 self.status.setText("Foto do suporte vazio cadastrada.")
         except Exception as exc:
@@ -248,26 +288,154 @@ class F2CalibrationPage(QWidget):
 
     def _draw_shape(self):
         if self.path is None or self.slot.currentData() not in F2_BOARD_SHAPE_ALLOWED_SLOTS:
-            self.status.setText("Abra a foto cadastrada da placa acesa ou apagada.")
+            self.status.setText("Capture/carregue e salve a foto da placa antes de desenhar.")
+            return
+        try:
+            shape, _ = self.calibration.shape()
+            if shape is None:
+                self._new_shape()
+                return
+            self.drawing = True
+            self.shape_closed = True
+            self.points = [tuple(map(float, point)) for point in points_of(shape)]
+            self._shape_vertices()
+            self._render_shape()
+            self.canvas.drag_enabled = True
+            self.canvas.setFocus()
+            self.status.setText("Contorno compartilhado carregado. Selecione todos ou um vértice; arraste ou use as setas.")
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def _new_shape(self):
+        if self.path is None or self.slot.currentData() not in F2_BOARD_SHAPE_ALLOWED_SLOTS:
+            self.status.setText("Abra a foto cadastrada da placa ligada ou desligada.")
             return
         self.drawing = True
+        self.shape_closed = False
         self.canvas.drag_enabled = False
         self.points = []
-        self.canvas.show_rois([])
-        self.status.setText("Clique nos vértices em ordem. Roda: zoom; botão central: arrastar.")
+        self._shape_vertices()
+        self._render_shape()
+        self.canvas.setFocus()
+        self.status.setText("Clique nos vértices em ordem. Clique no primeiro para fechar. Roda: zoom.")
+
+    def _shape_vertices(self):
+        self.shape_vertex.blockSignals(True)
+        self.shape_vertex.clear()
+        self.shape_vertex.addItem("Todos os vértices", -1)
+        for i in range(len(self.points)):
+            self.shape_vertex.addItem(f"Vértice {i+1}", i)
+        self.shape_vertex.blockSignals(False)
+
+    def _render_shape(self):
+        self.canvas.show_rois([], draft_points=self.points, number_points=True,
+                              selected_vertex=self.shape_vertex.currentData(), closed=self.shape_closed)
+        self._refresh_loupe()
+
+    def _shape_selection_changed(self, *_):
+        if self.drawing and self.shape_closed:
+            self._render_shape()
+            self.canvas.setFocus()
+
+    def _valid_shape(self, points):
+        try:
+            roi = criar_segmento_livre_por_pontos(points, "F2_BOARD_SHAPE")
+            return roi_dentro_imagem(roi, self.frame.shape[1], self.frame.shape[0])
+        except (ValueError, TypeError):
+            return False
+
+    def _close_shape(self):
+        if not self.drawing or self.shape_closed:
+            return
+        if not self._valid_shape(self.points):
+            self.status.setText("Contorno inválido. Desenhe ao menos três vértices com área válida.")
+            return
+        self.shape_closed = True
+        self.canvas.drag_enabled = True
+        self._shape_vertices()
+        self._render_shape()
+        self.canvas.setFocus()
+        self.status.setText("Contorno fechado. Selecione todos ou um vértice para mover com mouse/setas; salve ao concluir.")
 
     def _click(self, x, y):
-        if self.drawing:
-            self.points.append((x, y))
-            self.canvas.show_rois([], draft_points=self.points)
+        if self.drawing and not self.shape_closed:
+            if len(self.points) >= 3:
+                first = self.canvas.mapFromScene(QPointF(*self.points[0]))
+                current = self.canvas.mapFromScene(QPointF(x,y))
+                if math.hypot(first.x()-current.x(), first.y()-current.y()) <= FECHAR_SEGMENTO_DISTANCIA_CANVAS_PX:
+                    self._close_shape()
+                    return
+            if not self.points or self.points[-1] != (x,y):
+                self.points.append((x, y))
+                self._render_shape()
         elif self.matrix is not None and self.vertex.currentData() is not None and self.vertex.currentData() >= 0:
             self.points[self.vertex.currentData()] = (x, y)
             self._render_orientation()
 
     def _undo_point(self):
-        if self.drawing and self.points:
+        if self.drawing and self.points and not self.shape_closed:
             self.points.pop()
-            self.canvas.show_rois([], draft_points=self.points)
+            self._render_shape()
+
+    def _clear_loupe(self):
+        self._last_loupe = None
+        self.loupe.clear()
+        self.loupe.setText("Lupa de precisão")
+
+    def _refresh_loupe(self, *_):
+        previous = self._last_loupe
+        self._last_loupe = None
+        if previous is not None:
+            self._update_loupe(previous[1], previous[2])
+
+    def _update_loupe(self, x, y):
+        if not self.drawing or self.frame is None or self.canvas._image is None:
+            return
+        now = time.monotonic()
+        if self._last_loupe and now - self._last_loupe[0] < .035:
+            return
+        source = self.canvas._image.pixmap()
+        zoom = float(self.loupe_zoom.value())
+        margin = 95/zoom
+        left, top = x-margin, y-margin
+        a, b = max(0,left), max(0,top)
+        c, d = min(source.width(),left+2*margin), min(source.height(),top+2*margin)
+        shown = QPixmap(190,190)
+        shown.fill(QColor("#02070c"))
+        painter = QPainter(shown)
+        if c>a and d>b:
+            painter.drawPixmap(QRectF((a-left)*zoom,(b-top)*zoom,(c-a)*zoom,(d-b)*zoom),
+                               source,QRectF(a,b,c-a,d-b))
+        vertices = [QPointF((px-left)*zoom,(py-top)*zoom) for px,py in self.points]
+        painter.setPen(QPen(QColor("#FACC15"),2))
+        if len(vertices)>1:
+            polygon = QPolygonF(vertices)
+            if self.shape_closed:
+                painter.drawPolygon(polygon)
+            else:
+                painter.drawPolyline(polygon)
+        for i, vertex in enumerate(vertices):
+            painter.setPen(QPen(QColor("#ffffff" if i == self.shape_vertex.currentData() else "#FACC15"),2))
+            painter.drawEllipse(vertex,3,3)
+        painter.setPen(QPen(QColor("#43c7ef"),1))
+        painter.drawLine(0,95,189,95)
+        painter.drawLine(95,0,95,189)
+        painter.end()
+        self.loupe.setPixmap(shown)
+        self._last_loupe = (now,x,y)
+
+    def _move_shape(self, original, dx, dy, vertex):
+        candidate = [(x+dx,y+dy) if vertex == -1 or i == vertex else (x,y)
+                     for i,(x,y) in enumerate(original)]
+        if not self._valid_shape(candidate):
+            self.status.setText("Movimento inválido ou fora da imagem.")
+            return
+        self.points = candidate
+        self._render_shape()
+
+    def _nudge_shape(self, dx, dy):
+        if self.drawing and self.shape_closed and self.shape_drag is None:
+            self._move_shape(self.points, dx, dy, self.shape_vertex.currentData())
 
     def _enlarge(self):
         if self.frame is None:
@@ -290,6 +458,9 @@ class F2CalibrationPage(QWidget):
             self.status.setText(str(exc))
 
     def _drag_start(self, x, y):
+        if self.drawing and self.shape_closed:
+            self.shape_drag = (x, y, list(self.points), self.shape_vertex.currentData())
+            return
         if self.matrix is None:
             return
         vertex = self.vertex.currentData()
@@ -301,6 +472,10 @@ class F2CalibrationPage(QWidget):
         self.drag_points = np.asarray(self.points).copy()
 
     def _drag_move(self, x, y):
+        if self.shape_drag is not None:
+            sx, sy, points, vertex = self.shape_drag
+            self._move_shape(points, x-sx, y-sy, vertex)
+            return
         if self.matrix is None:
             return
         if not (0 <= x < self.frame.shape[1] and 0 <= y < self.frame.shape[0]):
@@ -316,11 +491,12 @@ class F2CalibrationPage(QWidget):
             self._render_orientation()
 
     def _drag_end(self):
+        self.shape_drag = None
         self.drag_origin = self.drag_matrix = self.drag_points = None
 
     def _save_shape(self):
-        if not self.drawing:
-            self.status.setText("Inicie o desenho de um contorno primeiro.")
+        if not self.drawing or not self.shape_closed:
+            self.status.setText("Desenhe e feche o contorno primeiro.")
             return
         if not self._confirm("Fechar e salvar o polígono canônico? Calibrações angulares anteriores precisarão ser revistas."):
             return
