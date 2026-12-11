@@ -276,7 +276,9 @@ class QtInteractionTests(unittest.TestCase):
     def test_camera_startup_preference_and_ambiguity(self):
         from src.ui.qt.camera_controller import preferred_camera_index
         self.assertEqual(0, preferred_camera_index({0: None}, "linux"))
-        self.assertIsNone(preferred_camera_index({0: None, 1: None}, "linux"))
+        self.assertEqual(0, preferred_camera_index({0: None, 1: None}, "linux"))
+        self.assertEqual(2, preferred_camera_index({2: None}, "linux"))
+        self.assertIsNone(preferred_camera_index({1: None, 2: None}, "linux"))
         self.assertEqual(0, preferred_camera_index({0: None, 1: None}, "win32"))
         self.assertIsNone(preferred_camera_index({2: None}, "win32"))
         self.assertEqual(0, preferred_camera_index({0: None}, "win32"))

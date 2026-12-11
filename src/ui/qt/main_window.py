@@ -258,6 +258,7 @@ class MainWindow(QMainWindow):
         self._f2_stop_requested = False
         self._f2_last_frame_id = None
         self._f2_leave_requested = False
+        self._startup_f2_pending = False
         self._toolbar_columns = 0
         self.camera = CameraController(self._pool, self)
         self._camera_cards = {}
@@ -601,9 +602,37 @@ class MainWindow(QMainWindow):
             self.log.appendPlainText(f"Configuração: {self.engineering.repository.config_file}")
             if draft.name:
                 self.log.appendPlainText(f"Projeto restaurado: {draft.name}.")
+            return True
         except Exception as exc:
             self.log.appendPlainText(f"Falha ao restaurar projeto: {exc}")
             self.status.setText(str(exc))
+            return False
+
+    def prepare_startup(self):
+        # Startup is explicit (run), not a side effect of constructing widgets.
+        self._startup_f2_pending = False
+        try:
+            self.engineering.enable_startup_automation()
+        except Exception as exc:
+            self.log.appendPlainText(f"Falha ao habilitar automações F2: {exc}")
+            self.status.setText(str(exc))
+            return
+        if self.restore_active_project():
+            self._startup_f2_pending = bool(self.engineering.draft.name)
+        self.log.appendPlainText("Inicialização: análise automática e rastreamento F2 habilitados.")
+
+    def _startup_f2_on_frame(self):
+        if not self._startup_f2_pending:
+            return
+        if self.pages.currentWidget() is not self.dashboard:
+            self._startup_f2_pending = False
+            return
+        if self.camera.state != "live" or self._job is not None:
+            return
+        if self._frame is None or not getattr(self._frame, "size", 0):
+            return
+        self._startup_f2_pending = False
+        self.open_f2()
 
     def start_preferred_camera(self):
         if self.camera.state == "idle" and self._job is None:
@@ -697,6 +726,7 @@ class MainWindow(QMainWindow):
             return
         if self.camera.state not in ("idle", "live"):
             return
+        self._startup_f2_pending = False
         if self._frozen:
             self.resume_live()
         draft = self.engineering.draft
@@ -1124,6 +1154,8 @@ class MainWindow(QMainWindow):
         self.camera_status.setText(message)
 
     def _camera_state(self, state):
+        if state in ("canceling", "stopping", "stop_error", "idle"):
+            self._startup_f2_pending = False
         selecting = state in ("discovering", "handoff", "canceling")
         self.pages.setCurrentIndex(1 if selecting else 0)
         self.brand_status.setText("CÂMERA · CONECTANDO" if state == "live" else
@@ -1201,6 +1233,7 @@ class MainWindow(QMainWindow):
                         self.settings_page.refresh_board_gallery()
                 except Exception as exc:
                     self.log.appendPlainText(str(exc))
+            self._startup_f2_on_frame()
             if self.pages.currentWidget() is self.dashboard:
                 self._render_main()
                 self._request_technical_views()
@@ -1424,7 +1457,7 @@ def run(argv=None) -> int:
     app.setApplicationName(BRAND_NAME)
     app.setWindowIcon(odin_icon("mark", 32))
     window = MainWindow()
-    window.restore_active_project()
+    window.prepare_startup()
     window._load_production_history()
     window.showFullScreen()
     QTimer.singleShot(0, window.start_preferred_camera)

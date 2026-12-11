@@ -370,6 +370,18 @@ class EngineeringSession:
         self.draft.references = {kind: obter_referencias_ativas(cfg, self.draft.name, kind)
                                  for kind in TIPOS_REFERENCIA}
 
+    def enable_startup_automation(self):
+        """Reset only the two F2 preferences at application startup."""
+        cfg = self._strict_config()
+        settings = cfg.setdefault("settings", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Configurações do sistema inválidas.")
+        keys = (F2_AUTO_SETTING_KEY, F2_OBJECT_TRACKING_SETTING_KEY)
+        if all(settings.get(key) is True for key in keys):
+            return
+        settings.update(dict.fromkeys(keys, True))
+        escrever_configuracao(self.repository, cfg)
+
     def production_settings(self):
         return {
             "automatic": carregar_analise_automatica_f2(self.repository),

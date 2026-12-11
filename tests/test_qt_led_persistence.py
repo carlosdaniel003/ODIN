@@ -221,6 +221,29 @@ class QtPersistenceTests(unittest.TestCase):
                 self.session.save_production_settings(automatic=True, tracking=True, save_results=False)
         self.assertEqual(before, self.repo.carregar_configuracao_estrita())
 
+    def test_startup_automation_preserves_every_other_setting_and_last_project(self):
+        from src.ui.qt.engineering import EngineeringSession
+        self.session.create_project("PRIMEIRO")
+        self.session.create_project("ULTIMO")
+        for name in ("PRIMEIRO","ULTIMO","PRIMEIRO"):
+            self.session.activate_project(self.session.read_project(name))
+            self.session.save_production_settings(automatic=False, tracking=False, save_results=False,
+                                                  shift_starts=("06:45","16:33","23:45"))
+            before = self.repo.carregar_configuracao_estrita()
+            restarted = EngineeringSession(self.repo)
+            restarted.enable_startup_automation()
+            restarted.restore_active_project()
+            self.assertEqual(name, restarted.draft.name)
+            self.assertEqual({"automatic":True,"tracking":True,"save_results":False},
+                             restarted.production_settings())
+            from src.platform.f2_automatic_analysis import F2_AUTO_SETTING_KEY
+            from src.platform.f2_object_tracking import F2_OBJECT_TRACKING_SETTING_KEY
+            before["settings"].update({F2_AUTO_SETTING_KEY:True,F2_OBJECT_TRACKING_SETTING_KEY:True})
+            self.assertEqual(before,self.repo.carregar_configuracao_estrita())
+            with patch.object(self.repo, "escrever_configuracao_atomica",
+                              side_effect=AssertionError("unnecessary write")):
+                restarted.enable_startup_automation()
+
     def test_shift_schedule_is_persisted_and_validated(self):
         self.session.save_production_settings(automatic=True, tracking=False, save_results=True,
                                               shift_starts=("06:45","16:33","23:45"))

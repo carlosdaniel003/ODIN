@@ -271,7 +271,8 @@ class SettingsPage(QWidget):
         layout = QVBoxLayout(self.production_section)
         form = self._scroll_panel(layout)
         form.addWidget(QLabel("MODO PRODUÇÃO · F2"))
-        note = QLabel("Preferências persistidas para a próxima abertura do F2. "
+        note = QLabel("Análise automática e rastreamento iniciam habilitados sempre que o ODIN abre. "
+                      "Alterações valem para esta execução; as demais preferências são mantidas. "
                       "O Qt continua em validação, sem registros industriais.")
         note.setWordWrap(True)
         form.addWidget(note)

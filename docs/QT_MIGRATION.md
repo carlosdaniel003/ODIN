@@ -553,6 +553,25 @@ não inclui registros que já tenham sido rotacionados ou cuja escrita falhou.
 Não modifica a classificação nem o histórico original. CI anterior aprovada
 em Windows/Linux (48826121398); novo gate e reteste físico pendentes.
 
+### Inicialização automática Qt F2
+
+Por solicitação do usuário, Windows/Linux habilitam as preferências
+canônicas de análise automática e rastreamento F2 em cada inicialização,
+gravando somente esses dois campos se necessário. Restauram o projeto
+ativo salvo (não escolhem arbitrariamente pelo índice da lista) e
+iniciam a descoberta de câmera existente. Linux agora prioriza índice 0
+quando validado, ou a única câmera não zero; múltiplas câmeras sem índice
+0 ainda exigem escolha para evitar usar fonte ambígua. Windows conserva
+prioridade explícita de índice 0. Após primeiro frame conectado e válido,
+a entrada em F2 é automática uma única vez, se existe projeto restaurado.
+Sem projeto, permanece dashboard. Cancelamento de câmera ou navegação
+para outra tela cancela entrada automática; retornar à parametrização
+não reabre F2. Usa os guards existentes de resolução, referências,
+presença e rastreamento; configuração incompleta não permite julgamento.
+Não modifica motor, ciclo, F3, entrada padrão Tk ou registros segregados.
+CI anterior aprovada Windows/Linux (48827156997); novos testes e
+validação física pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

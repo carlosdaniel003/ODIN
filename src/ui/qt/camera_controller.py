@@ -29,10 +29,10 @@ from src.platform.windows_camera_handoff import (
 
 
 def preferred_camera_index(candidates, platform):
-    """Linux: unique device. Windows: explicit user preference for index zero."""
+    """Prefer index zero; Linux also accepts a unique nonzero device."""
     indices = sorted(candidates)
     if platform.startswith("linux"):
-        return indices[0] if len(indices) == 1 else None
+        return 0 if 0 in candidates else indices[0] if len(indices) == 1 else None
     if platform.startswith("win"):
         return 0 if 0 in candidates else None
     return None
@@ -316,7 +316,7 @@ class CameraController(QObject):
                 index, backend, resolution = values
                 self.candidates[index] = (backend, resolution)
                 self.candidate_found.emit(index, backend, resolution)
-                if self._automatic and sys.platform.startswith("win") and index == 0:
+                if self._automatic and sys.platform.startswith(("win", "linux")) and index == 0:
                     self._automatic = False
                     self.choose(index)
                     return

@@ -155,6 +155,55 @@ class DashboardParityTests(unittest.TestCase):
         window._update_clock(after)
         self.assertEqual(["1","1","0"], [label.text() for label in page.metrics])
 
+    def test_startup_enters_f2_once_after_real_frame_and_allows_return(self):
+        import numpy as np
+        from src.ui.qt.engineering import ProjectDraft
+        window = self.make_window()
+        window.engineering.draft = ProjectDraft("TESTE", (120,80), [], {})
+        with patch.object(window.engineering, "enable_startup_automation") as enable, \
+             patch.object(window, "restore_active_project", return_value=True):
+            window.prepare_startup()
+            enable.assert_called_once()
+        self.assertTrue(window._startup_f2_pending)
+        window.camera.state = "live"
+        snap = SimpleNamespace(estado="estabilizando", mensagem="aguardando", frame=None,
+                               resolucao=(120,80), fps_real=None, formato_real=None)
+        with patch.object(window, "start_f2_validation") as start, \
+             patch.object(window, "_request_technical_views"), \
+             patch("src.ui.qt.main_window.carregar_analise_automatica_f2", return_value=True):
+            window._camera_snapshot(snap)
+            start.assert_not_called()
+            self.assertIs(window.dashboard, window.pages.currentWidget())
+            snap.estado = "conectada"
+            snap.frame = np.zeros((80,120,3), dtype=np.uint8)
+            window._camera_snapshot(snap)
+            start.assert_called_once()
+            self.assertIs(window.f2_page, window.pages.currentWidget())
+            self.assertFalse(window._startup_f2_pending)
+            window.close_f2()
+            window._camera_snapshot(snap)
+            start.assert_called_once()
+            self.assertIs(window.dashboard, window.pages.currentWidget())
+
+    def test_startup_without_project_or_cancel_does_not_enter_f2(self):
+        import numpy as np
+        from src.ui.qt.engineering import ProjectDraft
+        window = self.make_window()
+        with patch.object(window.engineering, "enable_startup_automation"), \
+             patch.object(window, "restore_active_project", return_value=True):
+            window.prepare_startup()
+        self.assertFalse(window._startup_f2_pending)
+        window.engineering.draft = ProjectDraft("TESTE", (120,80), [], {})
+        window._startup_f2_pending = True
+        window._camera_state("canceling")
+        self.assertFalse(window._startup_f2_pending)
+        window._camera_state("idle")
+        window.camera.state = "live"
+        window._frame = np.zeros((80,120,3),dtype=np.uint8)
+        with patch.object(window, "open_f2") as open_f2:
+            window._startup_f2_on_frame()
+            open_f2.assert_not_called()
+
     def test_verdict_strip_and_compact_log(self):
         window = self.make_window()
         self.assertEqual("NO AGUARDO", window.verdict.text())
