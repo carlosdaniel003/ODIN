@@ -57,7 +57,7 @@ class F2Calibration:
             raise ValueError("Salve ou carregue um projeto antes da calibração F2.")
         saved = self.session.read_project(name)
         if saved.resolution is None:
-            raise ValueError("O projeto precisa de resolução mestre cadastrada.")
+            raise ValueError("Conecte a câmera para definir a resolução automaticamente, ou capture/carregue a primeira foto de presença.")
         if self.session._signature(saved) != self.session._signature(self.session.draft):
             raise ValueError("Salve as alterações de ROIs antes de calibrar o F2.")
         return cfg, name, saved
@@ -98,10 +98,13 @@ class F2Calibration:
         return frame
 
     def save_photo(self, slot, frame):
-        width, height = self.validate_image(frame)
-        cfg, name, _ = self.context()
         if slot not in (*F2_BOARD_REF_SLOTS, *F2_ORIENTATION_SLOTS):
             raise ValueError("Slot F2 inválido.")
+        # Explicit first presence photo is also a valid offline source.
+        if slot in F2_BOARD_REF_SLOTS and self.session.draft.resolution is None:
+            self.session.ensure_master_resolution(frame)
+        width, height = self.validate_image(frame)
+        cfg, name, _ = self.context()
         directory = self.repository.config_file.parent / "f2_qt_references"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{slot}_{uuid4().hex}.png"

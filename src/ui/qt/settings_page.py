@@ -214,7 +214,10 @@ class SettingsPage(QWidget):
             self.status.setText(str(exc))
 
     def _save_board_photo(self, slot, frame):
+        previous_resolution = self.session.draft.resolution
         self.f2_calibration.save_photo(slot, frame)
+        if self.session.draft.resolution != previous_resolution:
+            self.refresh()
         self.refresh_board_gallery()
         self.changed.emit()
         self.status.setText("Fotografia angular atualizada. Desenhe/alinhe a placa e confirme a calibração."

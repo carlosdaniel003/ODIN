@@ -345,6 +345,52 @@ class F2QtCalibrationTests(unittest.TestCase):
         self.assertFalse(self.cal.entries()["orientation_90"].get("image_path"))
         self.assertTrue(referencia_orientacao_calibrada(self.cal.entries()["orientation_180"],stamp))
 
+    def test_empty_project_master_from_camera_and_presence_without_rois(self):
+        import numpy as np
+        from src.ui.qt.settings_page import SettingsPage
+        from src.ui.qt.main_window import qimage_from_bgr, MainWindow
+        from types import SimpleNamespace
+        empty = self.session.create_project("VAZIO")
+        self.session.use_project(empty)
+        frame = np.zeros((480,640,3), dtype=np.uint8)
+        messages = []
+        window = SimpleNamespace(engineering=self.session, log=SimpleNamespace(appendPlainText=messages.append),
+                                 _sync_engineering_actions=lambda: None)
+        MainWindow._initialize_camera_master(window, frame)
+        self.assertEqual((640,480), self.session.draft.resolution)
+        self.assertEqual((640,480), self.session.read_project("VAZIO").resolution)
+        self.assertEqual([], self.session.draft.rois)
+        before = self.repo.config_file.read_bytes()
+        MainWindow._initialize_camera_master(window, frame)
+        self.assertEqual(before, self.repo.config_file.read_bytes())
+        self.assertEqual(1, len(messages))
+        page = SettingsPage(self.session, lambda: frame, qimage_from_bgr)
+        self.addCleanup(page.close)
+        page.start(frame, qimage_from_bgr(frame), False)
+        page._capture_board_photo("board_on")
+        entry = self.cal.entries()["board_on"]
+        self.assertTrue(entry.get("image_path"))
+        self.cal.save_shape("board_on", [(30,30),(300,30),(300,200),(30,200)], entry["image_path"])
+        self.assertIsNotNone(self.cal.shape()[0])
+        with self.assertRaises(ValueError):
+            self.session.ensure_master_resolution(np.zeros((720,1280,3), dtype=np.uint8))
+        self.assertEqual((640,480), self.session.read_project("VAZIO").resolution)
+
+    def test_first_presence_import_initializes_master_and_failure_is_safe(self):
+        import numpy as np
+        self.session.use_project(self.session.create_project("VAZIO"))
+        frame = np.zeros((480,640,3), dtype=np.uint8)
+        before = self.repo.config_file.read_bytes()
+        with patch.object(self.repo, "escrever_configuracao_atomica", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.session.ensure_master_resolution(frame)
+        self.assertIsNone(self.session.draft.resolution)
+        self.assertEqual(before, self.repo.config_file.read_bytes())
+        self.cal.save_photo("empty_support", frame)
+        self.assertEqual((640,480), self.session.draft.resolution)
+        self.assertEqual((640,480), self.session.read_project("VAZIO").resolution)
+        self.assertEqual([], self.session.draft.rois)
+
     def test_qt_page_constructs_and_loads_photo(self):
         from src.ui.qt.f2_calibration_page import F2CalibrationPage
         from src.ui.qt.main_window import qimage_from_bgr

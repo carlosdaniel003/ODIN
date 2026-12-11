@@ -5,6 +5,7 @@ No production scheduler or alternate classifier. Explicit writes reuse repositor
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -136,6 +137,39 @@ class EngineeringSession:
             if isinstance(entry, dict) and normalizar_nome_projeto_led(entry.get("name", key)) == name:
                 return entry
         return {}
+
+    def ensure_master_resolution(self, frame):
+        """Initialize an uncalibrated saved project from an actual image, once.
+
+        Never guess the coordinate system of existing legacy geometry or
+        overwrite a resolution. Publish only the missing metadata field.
+        """
+        if frame is None or not getattr(frame, "size", 0):
+            raise ValueError("Aguardando uma imagem válida para definir a resolução mestre.")
+        size = resolution_of(frame)
+        draft = self.draft
+        if not draft.name:
+            return size
+        if draft.resolution is not None:
+            return draft.validate_frame(frame)
+        cfg = self._strict_config()
+        raw = self._raw_project(cfg, draft.name)
+        if not raw:
+            raise ValueError("Carregue um projeto salvo.")
+        saved = self.read_project(draft.name)
+        if self._signature(saved) != self._loaded_geometry or self._signature(draft) != self._loaded_geometry:
+            raise ValueError("O projeto foi alterado. Recarregue antes de definir a resolução.")
+        if saved.resolution is not None:
+            raise ValueError("O projeto já possui resolução mestre. Recarregue o projeto.")
+        if raw.get("master_resolution") is not None or raw.get("fixed_leds") or draft.rois or _has_advanced_project_metadata(raw):
+            raise ValueError("Projeto com geometria ou calibração sem resolução comprovada. Revise a origem antes de cadastrar uma nova base.")
+        raw["master_resolution"] = {"width": size[0], "height": size[1]}
+        raw["updated_at"] = datetime.now(timezone.utc).isoformat()
+        self.repository.escrever_configuracao_atomica(cfg)
+        # Update the loaded baseline only after successful publication.
+        draft.resolution = size
+        self._loaded_geometry = self._signature(draft)
+        return size
 
     def create_project(self, name):
         """Explicitly create an empty LED project via the canonical repository."""

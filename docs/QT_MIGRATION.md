@@ -419,6 +419,23 @@ em ambos sistemas (48784119947). Novos testes cobrem os três slots,
 movimento coletivo/local, lupa, persistência e remoção independente.
 CI e reteste físico da etapa 3 pendentes.
 
+### Cadastro automático da resolução mestre Qt
+
+Relato: projeto vazio em câmera 640 × 480 exigia salvar ROIs antes de
+calibrar presença/contorno. O primeiro frame conectado, carregamento de
+projeto vazio com câmera ativa e entrada em configurações/calibração
+inicializam a base pela dimensão real do snapshot; primeira foto de
+presença explicitamente salva também pode iniciar a base offline.
+Gravação atômica somente da resolução ausente e timestamp do projeto;
+rascunho e baseline atualizados após sucesso. Sem reconfigurar a câmera
+ativa ou criar ROIs. Próxima conexão usa a base cadastrada. Resolução
+existente nunca sobrescrita; incompatibilidade sinalizada e geometria
+legada sem base comprovada não recebe dimensão arbitrária. A foto
+principal isolada permanece apenas apresentação. Nenhum I/O repetido
+por frame após cadastro. CI das três etapas anteriores aprovada em
+Windows/Linux (48784625217 para etapa 3); novos testes/validação física
+pendentes.
+
 ### Condições de liberação
 
 - [ ] Gate Qt sem skips em ambos os sistemas.

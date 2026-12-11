@@ -729,6 +729,13 @@ class MainWindow(QMainWindow):
             self.project_page.save_status.setText("Aguarde a transição da câmera.")
             return
         self.engineering.use_project(draft)
+        if self.camera.state == "live" and draft.resolution is None:
+            try:
+                frame = self._reference_camera_frame()
+                if frame is not None:
+                    self._initialize_camera_master(frame)
+            except Exception as exc:
+                self.log.appendPlainText(str(exc))
         self._selection_visible = bool(draft.rois)
         if self.camera.state == "idle":
             self.camera.set_master_resolution(draft.resolution)
@@ -755,6 +762,13 @@ class MainWindow(QMainWindow):
             return None
         return snapshot.frame.copy()
 
+    def _initialize_camera_master(self, frame):
+        draft = self.engineering.draft
+        if draft.name and draft.resolution is None:
+            size = self.engineering.ensure_master_resolution(frame)
+            self.log.appendPlainText(f"Resolução mestre cadastrada pela câmera: {size[0]} × {size[1]}.")
+            self._sync_engineering_actions()
+
     def open_settings(self):
         if self._job is not None or self.camera.state not in ("idle", "live"):
             return
@@ -764,6 +778,14 @@ class MainWindow(QMainWindow):
                 self.engineering.draft.validate_frame(frame)
             except ValueError:
                 frame = None
+        if self.camera.state == "live" and self.engineering.draft.name and self.engineering.draft.resolution is None:
+            try:
+                current = self._reference_camera_frame()
+                if current is not None:
+                    self._initialize_camera_master(current)
+                    frame = current
+            except Exception as exc:
+                self.log.appendPlainText(str(exc))
         try:
             image = qimage_from_bgr(frame) if frame is not None else None
             self.settings_page.start(frame, image, self.camera.state == "idle")
@@ -774,6 +796,10 @@ class MainWindow(QMainWindow):
 
     def open_calibration(self, slot=None, *, draw=False):
         try:
+            if self.camera.state == "live" and self.engineering.draft.name and self.engineering.draft.resolution is None:
+                current = self._reference_camera_frame()
+                if current is not None:
+                    self._initialize_camera_master(current)
             self.calibration_page.start(self._frame, slot)
         except Exception as exc:
             self.settings_page.status.setText(str(exc))
@@ -955,6 +981,11 @@ class MainWindow(QMainWindow):
             entry[1].set_image(image)
 
     def _camera_status(self, message):
+        size = self.engineering.draft.resolution
+        if self.camera.state == "live" and self._frame is not None and size is not None:
+            actual = (self._frame.shape[1], self._frame.shape[0])
+            if actual != size:
+                message += f" · Resolução incompatível: projeto {size[0]} × {size[1]}, câmera {actual[0]} × {actual[1]}."
         if not self._frozen and self._job is None:
             self.status.setText(message)
         self.camera_status.setText(message)
@@ -1029,6 +1060,14 @@ class MainWindow(QMainWindow):
         elif snapshot.frame is not None:
             first_frame = self._frame is None
             self._frame = snapshot.frame
+            if first_frame and self.engineering.draft.name and self.engineering.draft.resolution is None:
+                try:
+                    self._initialize_camera_master(snapshot.frame)
+                    if self.pages.currentWidget() is self.settings_page:
+                        self.settings_page.refresh()
+                        self.settings_page.refresh_board_gallery()
+                except Exception as exc:
+                    self.log.appendPlainText(str(exc))
             if self.pages.currentWidget() is self.dashboard:
                 self._render_main()
                 self._request_technical_views()
